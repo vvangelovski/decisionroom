@@ -1,0 +1,4 @@
+include decisionroom-handbook.html
+include README.md LICENSE
+recursive-include docs *.md
+include tutorial.py signatures.py verify.py make_guide.py test_*.py

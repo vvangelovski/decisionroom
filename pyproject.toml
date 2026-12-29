@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "decisionroom"
+version = "0.5.0.dev40"
+description = "A standalone Python decision engine for typed rules, policy simulation and replayable explanations."
+readme = "README.md"
+requires-python = ">=3.12"
+license = {file = "LICENSE"}
+dependencies = []
+
+[tool.setuptools]
+packages = ["decisionroom"]
+
+[tool.setuptools.package-data]
+decisionroom = ["studio.html","py.typed"]
+
+[tool.setuptools.data-files]
+"share/doc/decisionroom" = ["decisionroom-handbook.html"]
+
+[project.scripts]
+decisionroom = "decisionroom.cli:main"
+
+[tool.pytest.ini_options]
+python_files = ["test_*.py"]
+norecursedirs = ["build", "dist", ".venv"]
+
+[project.urls]
+Repository = "https://github.com/vvangelovski/decisionroom"
+Issues = "https://github.com/vvangelovski/decisionroom/issues"

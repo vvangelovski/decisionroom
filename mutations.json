@@ -1,0 +1,137 @@
+{
+  "maintenance": {
+    "initial": {
+      "killed": [
+        "delete 0",
+        "condition 0.0",
+        "delete 1",
+        "condition 1.0",
+        "condition 1.1",
+        "delete 3",
+        "condition 3.0",
+        "delete 4"
+      ],
+      "equivalent": [],
+      "survived": [
+        {
+          "mutation": "delete 2",
+          "witness": {
+            "asset": "press",
+            "cost": "750.00",
+            "inspection": "2026-01-01",
+            "repairs": 0,
+            "urgent": false
+          }
+        },
+        {
+          "mutation": "condition 2.0",
+          "witness": {
+            "asset": "press",
+            "cost": "750.00",
+            "inspection": "2026-01-01",
+            "repairs": 0,
+            "urgent": false
+          }
+        }
+      ],
+      "score": 0.8
+    },
+    "coverage": {
+      "cases": 24,
+      "uncovered": []
+    },
+    "final": {
+      "killed": [
+        "delete 0",
+        "condition 0.0",
+        "delete 1",
+        "condition 1.0",
+        "condition 1.1",
+        "delete 2",
+        "condition 2.0",
+        "delete 3",
+        "condition 3.0",
+        "delete 4"
+      ],
+      "equivalent": [],
+      "survived": [],
+      "score": 1.0
+    },
+    "strengthened": {
+      "cases": 25,
+      "uncovered": []
+    }
+  },
+  "procurement": {
+    "initial": {
+      "killed": [
+        "condition 0.0",
+        "delete 1",
+        "condition 1.0",
+        "condition 1.1",
+        "delete 3",
+        "condition 3.0",
+        "delete 4"
+      ],
+      "equivalent": [],
+      "survived": [
+        {
+          "mutation": "delete 0",
+          "witness": {
+            "amount": "0.00",
+            "bids": 2,
+            "due": "2020-01-01",
+            "high": true,
+            "supplier": "new"
+          }
+        },
+        {
+          "mutation": "delete 2",
+          "witness": {
+            "amount": "2000.00",
+            "bids": 2,
+            "due": "2026-01-01",
+            "high": false,
+            "supplier": "new"
+          }
+        },
+        {
+          "mutation": "condition 2.0",
+          "witness": {
+            "amount": "2000.00",
+            "bids": 2,
+            "due": "2026-01-01",
+            "high": false,
+            "supplier": "new"
+          }
+        }
+      ],
+      "score": 0.7
+    },
+    "coverage": {
+      "cases": 26,
+      "uncovered": []
+    },
+    "final": {
+      "killed": [
+        "delete 0",
+        "condition 0.0",
+        "delete 1",
+        "condition 1.0",
+        "condition 1.1",
+        "delete 2",
+        "condition 2.0",
+        "delete 3",
+        "condition 3.0",
+        "delete 4"
+      ],
+      "equivalent": [],
+      "survived": [],
+      "score": 1.0
+    },
+    "strengthened": {
+      "cases": 28,
+      "uncovered": []
+    }
+  }
+}

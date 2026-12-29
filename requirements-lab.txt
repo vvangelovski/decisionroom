@@ -1,0 +1,12 @@
+Django==5.2.20
+django-viewflow==2.5.2
+rule-engine==5.2.5
+ruff==0.17.8
+business-rules==1.1.1
+durable_rules==2.0.28
+pyDMNrules==1.4.5
+SpiffWorkflow==3.2.0
+mypy==2.5.0
+coverage==7.18.1
+pytest==9.2.0
+Markdown==3.11.5

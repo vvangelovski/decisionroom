@@ -1,0 +1,6 @@
+ruff==0.17.8
+mypy>=1.18,<3
+coverage>=7.6,<8
+pytest>=8.3,<10
+Markdown==3.11.5
+build>=1.2,<2

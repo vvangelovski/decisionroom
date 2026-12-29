@@ -1,0 +1,97 @@
+# Deploy a correction and recover
+
+A procurement team changes the finance threshold by one cent. Rehearse the release with an in-memory SQLite registry and a controllable UTC clock. A file path instead of :memory: keeps events across restarts.
+
+## Start with a reviewed baseline
+
+```python
+from datetime import UTC, date, datetime, timedelta
+from decisionroom import Matrix
+from decisionroom.examples import example, cases
+from decisionroom.registry import Registry
+from decisionroom.release import coverage_at_least, mutation_score_at_least, no_new_conflicts
+
+now = datetime(2026, 1, 2, tzinfo=UTC)
+store = Registry(":memory:", reviewers=["lee"], operators=["sam"], clock=lambda: now)
+domain = "procurement"
+live = Matrix(example(domain))
+first = store.propose(live)
+first.submit("ana", "Establish baseline")
+store.approve(domain, 3, "lee", "Checked routing")
+first.activate("sam", "Begin pilot")
+day = date(2026, 1, 1)
+store.schedule(domain, 3, "sam", "January rules", start=day)
+original_cutoff = now
+```
+
+Activation controls the current version. Scheduling controls date-based resolution independently. An approved table can be scheduled before activation. Supply authenticated actor IDs from the host application. The registry trusts those IDs. SQLite triggers guard against accidental edits by normal clients. Protect the file and its backups separately.
+
+## Verify the intent and observe impact
+
+```python
+draft = live.document
+draft["version"] = 4
+draft["rules"][2]["when"][0][2] = "2000.01"
+release = store.propose(Matrix(draft), baseline=live).require(
+    no_new_conflicts(), coverage_at_least(1), mutation_score_at_least(0.95)
+)
+order = dict(high=False, bids=2, amount="2000.00", due="2026-01-01", supplier="approved")
+expectations = [(order, "manager")]
+assert release.verify(expectations)["ok"]
+assert len(release.shadow(cases(domain))) == 16
+now += timedelta(days=1)
+release.submit("ana", "Correct threshold", tests=expectations)
+store.approve(domain, 4, "lee", "Reviewed all 16 changes")
+assert release.canary("account-7", order, 0).value == "finance"
+assert release.canary("account-7", order, 100).value == "manager"
+```
+
+Publish rejects gaps and conflicting unique rows. The coverage gate measures selected rows. Mutation scoring excludes equivalent mutants and fails the gate when no score exists. Generated tests learn from the policy. Independent business expectations catch a wrong policy that is internally consistent. Gates and supplied cases live on the Release object. The lower-level Registry API can activate an approved version directly. Enforce use of the release path in the host and retain the review evidence there.
+
+For a partial rollout, pass an integer percent and a stable, non-sensitive string. The same domain, version and subject map to a repeatable CRC32 bucket. This is for sampling only. Each call reruns the gates and reads approvals. Keep this pilot path away from high-volume routing.
+
+## Reconstruct what was known
+
+```python
+release.activate("sam", "Pilot accepted")
+store.schedule(
+    domain,
+    4,
+    "sam",
+    "Retroactive correction",
+    start=day,
+    end=day + timedelta(days=31),
+    replace=True,
+)
+old = store.simulate(domain, [(day, order)], known_at=original_cutoff)
+new = store.simulate(domain, [(day, order)], known_at=now)
+assert (old[0].value, new[0].value) == ("finance", "manager")
+assert store.resolve(domain, effective_on=date(2026, 2, 1)).document["version"] == 3
+```
+
+Use a business date for effective_on and a timezone-aware datetime for known_at. Convert source timestamps to your business timezone before taking the date. The interval includes its start and excludes its end. Replacement overlays the old schedule. The last matching event recorded by the cutoff wins. Use an ordered clock. Identical instants cannot distinguish individual writes.
+
+## Roll back both paths
+
+```python
+now += timedelta(days=1)
+store.activate(domain, 3, "sam", "Return to baseline", expected=4, rollback=True)
+store.retire(domain, 4, "sam", "Withdraw January correction")
+assert store.current(domain) == 3
+assert store.simulate(domain, [(day, order)])[0].value == "finance"
+assert (
+    store.simulate(domain, [(day, order)], known_at=now - timedelta(days=1))[0].value
+    == "manager"
+)
+store.close()
+```
+
+| Symptom | Recovery |
+|---|---|
+| Stale baseline | Reload the active policy, review the new difference and issue a higher version if the proposal changed |
+| Missing approval | Check quorum, author identity and current reviewer membership |
+| Unexpected historical route | Inspect both dates and schedule events. Retirement hides that version from all effective dates at later cutoffs |
+| No schedule | Handle LookupError explicitly. Falling back silently to the active version can misstate history |
+| Interrupted rollout | Reopen the file and read current and history. Activation, scheduling and retirement use separate transactions. Reconcile each before retrying |
+
+The business calendar skips Saturdays, Sundays and supplied holiday dates. A zero-day shift preserves the start. Use it for deadlines. It has no intraday business hours or regional holiday database.

@@ -1,0 +1,1383 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Decisionroom · Developer handbook</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;grid-template-columns:305px minmax(0,1fr);background:#f8fafb;color:#192e40;font:16px/1.65 system-ui}aside{position:sticky;top:0;height:100vh;overflow:auto;background:#132d3e;color:white;padding:36px 24px}aside b{font-size:22px;letter-spacing:-.7px}aside b:before{content:'≋';color:#66e2b3;margin-right:10px}aside p{color:#b4cbd7;margin-top:3px;font-size:14px}input{width:100%;padding:12px;border-radius:7px;border:none;font:inherit}nav a{color:#e2ebef;display:flex;gap:10px;padding:11px 5px;font-size:14px;text-decoration:none}nav a:hover,nav a:focus{background:#284c5f}nav span,.eyebrow{color:#72e1bd;font:600 13px/1.8 monospace;letter-spacing:1px}main{width:min(100%,960px);padding:0 clamp(20px,5vw,76px) 80px;margin:auto;overflow-wrap:anywhere}article{padding-top:48px}.eyebrow{color:#117561}h1,h2{line-height:1.2;letter-spacing:-.6px}h1{font-size:clamp(32px,4vw,48px);margin:.3em 0 .6em}h2{margin:1.65em 0 .5em;font-size:25px}a{color:#006451}pre{position:relative;background:#142936;color:#ddf6ed;overflow:auto;border-radius:10px;padding:36px 20px 18px;font:14px/1.65 monospace}p code,li code{background:#deeee9;padding:2px 4px;border-radius:3px}button{position:absolute;top:6px;right:8px;padding:5px 10px;border:none;background:#335264;border-radius:5px;color:white;cursor:pointer}.scroll{overflow-x:auto}table{border-collapse:collapse;min-width:100%;font-size:14px}td,th{padding:11px;text-align:left;vertical-align:top;border:1px solid #d8e2e6}th{background:#e3efeb}td:first-child{font-weight:600}section{scroll-margin-top:28px}#status{font-size:13px;min-height:1.8em;color:#8edeca}
+@media(max-width:780px){body{display:block}aside{height:auto;position:static;padding:16px 22px}nav{display:grid;grid-template-columns:1fr 1fr}nav a{padding:6px 0;font-size:12px}article{padding-top:26px}main{max-width:100%}pre{font-size:12px}}
+@media print{aside,button{display:none}body{display:block}pre{color:black;white-space:pre-wrap}article{break-before:page}article:first-child{break-before:auto}}
+</style><aside><b>Decisionroom</b><p>Developer handbook · Python 3.12+</p><input type="search" id="search" placeholder="Search topics and code" aria-label="Search"><div id="status" role="status"></div><nav><a href="#page0"><span>00</span> Decisionroom</a><a href="#page1"><span>01</span> Author and release a policy</a><a href="#page2"><span>02</span> Procurement walkthrough</a><a href="#page3"><span>03</span> Composition and interchange</a><a href="#page4"><span>04</span> API reference</a><a href="#page5"><span>05</span> Performance and troubleshooting</a><a href="#page6"><span>06</span> Explain a disputed decision</a><a href="#page7"><span>07</span> Write a policy in Python</a><a href="#page8"><span>08</span> Deploy a correction and recover</a><a href="#page9"><span>09</span> Migrate and automate</a><a href="#page10"><span>10</span> Signature index</a></nav></aside><main><article id="page0"><div class="eyebrow">CHAPTER 00</div><section id="p0s0"><h1>Decisionroom</h1>
+<p>A standalone Python decision engine for typed rules, policy simulation and replayable explanations.</p>
+<p>Give it a purchase order or maintenance report. Find out who should review it, which rule applied and whether a proposed policy would change the answer. Decisions run in memory. The optional local registry uses SQLite. The package has zero required third-party dependencies.</p>
+<p><a href="https://github.com/vvangelovski/decisionroom/actions/workflows/verification.yml">Verification</a> · <a href="https://github.com/vvangelovski/decisionroom/blob/main/REPORT.md">Benchmark report</a> · <a href="https://github.com/vvangelovski/decisionroom/blob/main/CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/vvangelovski/decisionroom/blob/main/LICENSE">MIT license</a></p></section><section id="p0s1"><h2>Install locally</h2>
+<p>From a clone, run <code>python -m pip install .</code> in a virtual environment. To try the standalone engine without installing anything, run <code>python -S verify.py</code> at the repository root.</p>
+<p>Use Python 3.12 or later. This developer preview was tested on CPython 3.12, 3.13, 3.14 and 3.15, including the free-threaded 3.15 build. From the directory containing the wheel, run the following command.</p>
+<pre><code class="language-sh">python -m pip install --no-index --no-deps decisionroom-0.5.0.dev40-py3-none-any.whl
+</code></pre>
+<p>You can also run the examples directly from the extracted source folder. Open the bundled handbook offline for searchable guides, examples and the API reference.</p></section><section id="p0s2"><h2>Your first decision</h2>
+<p>A repair costing exactly 750.00 requires quality review. Urgent work always goes to safety first.</p>
+<pre><code class="language-python">from decimal import Decimal
+from decisionroom.dsl import Rules, boolean, money
+
+urgent = boolean(&quot;urgent&quot;)
+cost = money(&quot;cost&quot;, Decimal(&quot;0&quot;), Decimal(&quot;5000&quot;))
+repairs = (
+    Rules(&quot;repairs&quot;, 1, urgent, cost)
+    .when(&quot;Immediate&quot;, urgent.is_(True), then=&quot;safety&quot;)
+    .when(&quot;Threshold&quot;, cost &gt;= Decimal(&quot;750.00&quot;), then=&quot;quality&quot;)
+    .when(&quot;Routine&quot;, then=&quot;manager&quot;)
+    .build()
+)
+job = {&quot;urgent&quot;: False, &quot;cost&quot;: &quot;750.00&quot;}
+assert repairs.evaluate(job) == &quot;quality&quot;
+decision = repairs.decide(job)
+assert decision.selected == (&quot;Threshold&quot;,)
+assert repairs.replay(decision.evidence) == decision
+assert repairs.partial({&quot;urgent&quot;: True}).value == &quot;safety&quot;
+</code></pre></section><section id="p0s3"><h2>Try a change before publishing</h2>
+<p>Raise the threshold by one cent. Only one possible input changes, the non-urgent job costing exactly 750.00. A one-cent change is enough to test an inclusive boundary.</p>
+<pre><code class="language-python">from decisionroom import Matrix
+
+draft = repairs.document
+draft[&quot;version&quot;] = 2
+draft[&quot;rules&quot;][1][&quot;when&quot;][0][2] = &quot;750.01&quot;
+candidate = Matrix(draft).publish()
+comparison = repairs.diff(candidate)
+assert comparison.changed == 1
+assert comparison.counterexamples == (job,)
+assert candidate.evaluate(job) == &quot;manager&quot;
+</code></pre></section><section id="p0s4"><h2>Choose a guide</h2>
+<ul>
+<li><a href="#page1">Author and release a policy</a> covers JSON, the Python builder, aggregation, Studio and approval history.</li>
+<li><a href="#page2">Procurement walkthrough</a> follows an incomplete request through routing, policy changes and regression testing.</li>
+<li><a href="#page3">Composition and interchange</a> covers shared clauses, pipelines, DMN and legacy migration.</li>
+<li><a href="#page4">API reference</a> lists types, return values, limits and failure modes.</li>
+<li><a href="#page5">Performance and troubleshooting</a> covers workers, benchmarks, deployment boundaries and recovery.</li>
+</ul>
+<p>Run <code>python -m decisionroom.studio</code> and visit http://127.0.0.1:8813/ to edit a synthetic policy. Use the source distribution for <code>python -S tutorial.py</code> and <code>python -S -m unittest discover</code>. Keep assertions enabled. The complete lab adds benchmark scripts and raw measurements.</p></section><section id="p0s5"><h2>Review a change from the command line</h2>
+<p>Run these commands in an empty working directory. The first creates the policy. The second checks whether every valid input receives a decision. The third writes runnable regression cases.</p>
+<pre><code class="language-sh">python -m decisionroom init maintenance &gt; policy.json
+python -m decisionroom check policy.json
+python -m decisionroom export-tests policy.json &gt; test_repair.py
+</code></pre>
+<ul>
+<li><a href="#page6">Explain a disputed decision</a> finds sufficient evidence, asks a cheaper question and diagnoses conflicts.</li>
+<li><a href="#page7">Write a policy in Python</a> compares class declarations, expressions and incremental sessions.</li>
+<li><a href="#page8">Deploy a correction</a> rehearses approvals, shadow evaluation, a canary, time travel and rollback.</li>
+<li><a href="#page9">Migrate and automate</a> covers extended DMN, CLI contracts and upgrade checks.</li>
+<li><a href="#page10">Signature index</a> lists the supported entry points by module.</li>
+</ul>
+<p>For a first pilot, take one historical review queue and run a candidate alongside the current policy. Investigate every disagreement before assigning work from the new result.</p></section></article><article id="page1"><div class="eyebrow">CHAPTER 01</div><section id="p1s0"><h1>Author and release a policy</h1>
+<p>Run these examples in order in one interpreter. Each subsequent chapter starts fresh. The example policies are synthetic.</p></section><section id="p1s1"><h2>Try it</h2>
+<p>Run <code>python -m decisionroom.studio</code> and open http://127.0.0.1:8813/ on the same computer. Select Maintenance, choose a pump, clear urgency, set the inspection date to 2026-01-01 and enter 750.00. Run the simulation. Edit Threshold and change 750.00 to 750.01. The same job moves from quality to manager. Fourteen of 162 example decisions change. With Procurement, raising the threshold from 2000.00 to 2000.01 changes 16 of 162.</p>
+<p>Use Edit JSON to paste a previous export, change the schema or edit multiple rules together. Supply integer scores before selecting numeric aggregations. Export preserves the draft, including invalid coverage, so call publish before using it. Switching domains or reloading discards unsaved edits. Version numbers on JSON imports are your responsibility. The interface is for one local developer using trusted sample data. It has no shared database, authentication or approval process.</p></section><section id="p1s2"><h2>Build a policy</h2>
+<p>This tutorial is executable with <code>python -S tutorial.py</code> in the source tree.</p>
+<pre><code class="language-python">from datetime import date
+from decimal import Decimal
+from decisionroom import Matrix
+
+spec = {
+    &quot;domain&quot;: &quot;orders&quot;,
+    &quot;version&quot;: 1,
+    &quot;mode&quot;: &quot;first&quot;,
+    &quot;fields&quot;: {
+        &quot;amount&quot;: {&quot;type&quot;: &quot;decimal&quot;, &quot;scale&quot;: 2, &quot;min&quot;: &quot;0.00&quot;, &quot;max&quot;: &quot;99999.99&quot;},
+        &quot;due&quot;: {&quot;type&quot;: &quot;date&quot;, &quot;min&quot;: &quot;2025-01-01&quot;, &quot;max&quot;: &quot;2030-12-31&quot;},
+        &quot;vendor&quot;: {&quot;type&quot;: &quot;category&quot;, &quot;choices&quot;: [&quot;new&quot;, &quot;approved&quot;]},
+    },
+    &quot;rules&quot;: [
+        {
+            &quot;name&quot;: &quot;New supplier&quot;,
+            &quot;when&quot;: [[&quot;vendor&quot;, &quot;==&quot;, &quot;new&quot;], [&quot;amount&quot;, &quot;&gt;=&quot;, &quot;2000.00&quot;]],
+            &quot;then&quot;: &quot;director&quot;,
+        },
+        {&quot;name&quot;: &quot;Late&quot;, &quot;when&quot;: [[&quot;due&quot;, &quot;&lt;&quot;, &quot;2026-01-01&quot;]], &quot;then&quot;: &quot;buyer&quot;},
+        {&quot;name&quot;: &quot;Ordinary&quot;, &quot;when&quot;: [], &quot;then&quot;: &quot;manager&quot;},
+    ],
+}
+orders = Matrix(spec).publish()
+facts = {&quot;amount&quot;: Decimal(&quot;2000.00&quot;), &quot;due&quot;: date(2026, 1, 1), &quot;vendor&quot;: &quot;new&quot;}
+assert orders.evaluate(facts) == &quot;director&quot;
+result = orders.decide(facts)
+assert result.matches == (&quot;New supplier&quot;, &quot;Ordinary&quot;)
+assert result.selected == (&quot;New supplier&quot;,)
+assert orders.replay(result.evidence) == result
+print(result.explain())
+</code></pre></section><section id="p1s3"><h2>Preview a change</h2>
+<pre><code class="language-python">draft = orders.document
+draft[&quot;version&quot;] += 1
+draft[&quot;rules&quot;][0][&quot;when&quot;][1][2] = &quot;2000.01&quot;
+next_orders = Matrix(draft).publish()
+batch = [facts, {**facts, &quot;vendor&quot;: &quot;approved&quot;}]
+assert orders.impact(next_orders, batch) == [
+    {&quot;index&quot;: 0, &quot;before&quot;: &quot;director&quot;, &quot;after&quot;: &quot;manager&quot;}
+]
+compare = orders.comparator(next_orders)
+assert compare(facts) == (&quot;director&quot;, &quot;manager&quot;)
+assert not next_orders.check()[&quot;issues&quot;]
+</code></pre></section><section id="p1s4"><h2>Collect and aggregate</h2>
+<pre><code class="language-python">draft = orders.document
+draft[&quot;mode&quot;] = &quot;sum&quot;
+for row, points in zip(draft[&quot;rules&quot;], [8, 2, 0], strict=True):
+    row[&quot;then&quot;] = points
+score = Matrix(draft).publish()
+assert score.evaluate({**facts, &quot;due&quot;: &quot;2025-12-31&quot;}) == 10
+draft[&quot;mode&quot;] = &quot;collect&quot;
+assert Matrix(draft).publish().evaluate(facts) == (8, 0)
+</code></pre></section><section id="p1s5"><h2>Contract and limits</h2>
+<ul>
+<li>Use a JSON-compatible policy document. Facts may be a dictionary or a dataclass instance with exactly the declared fields. The field types are boolean, integer, decimal, date and category. Integers, dates and decimals have inclusive bounds. Decimal values use strings or Decimal with up to the declared scale, from zero to nine places, and at most 18 integer digits. Use a calendar date or YYYY-MM-DD. Categories use distinct strings.</li>
+<li>Rules are ordered. Each condition compares one field to a literal using ==, !=, &lt;, &lt;=, &gt;, &gt;= or in. Boolean and categorical fields support equality, inequality and membership. All tests in a row must match. An empty list always matches.</li>
+<li>Unique requires one hit. First picks the earliest match. Collect returns a tuple in row order. Count counts every matching row, including a fallback. Sum, min and max require integer outputs. Use minor units when aggregating money. Other outputs may be strings or integers. No hit is an error for every strategy.</li>
+<li>Check partitions each field at literal boundaries, then merges prefixes with the same remaining rule mask. It returns one witness per issue type and lists unreachable rows. Publish rejects gaps and unique overlaps. It validates in memory and writes nothing. The indexed evaluator intersects per-field rule masks. The explanation path independently evaluates conditions and includes all hits.</li>
+<li>Up to 64 fields and 256 rows are accepted. Exact checking defaults to 50,000 symbolic states, with further work limits of five million units for coverage and 500,000 per field index. Exceeding a budget raises an error. Split complex policies. Comparisons require equal schemas. Impact reports output changes using zero-based indexes.</li>
+<li>Receipts include the entire policy and input facts. Protect them as sensitive data. Replay checks internal consistency against a trusted Matrix. It does not authenticate who produced a receipt. The original two-field Policy and Case API remains available with its original receipt format.</li>
+</ul></section><section id="p1s6"><h2>Declare typed rules</h2>
+<p>The builder uses generic column references. Editors can offer field-specific methods and a type checker can reject a string threshold for a Decimal column. Pass multiple conditions as separate arguments. Use is_ for equality. All policy constructors are in decisionroom.dsl.</p>
+<pre><code class="language-python">from decisionroom.dsl import Rules, boolean, money
+
+urgent = boolean(&quot;urgent&quot;)
+cost = money(&quot;cost&quot;, Decimal(&quot;0&quot;), Decimal(&quot;99999&quot;))
+maintenance = (
+    Rules(&quot;maintenance&quot;, 1, urgent, cost)
+    .when(&quot;Safety&quot;, urgent.is_(True), then=&quot;safety&quot;)
+    .when(&quot;Review&quot;, cost &gt;= Decimal(&quot;750.00&quot;), then=&quot;quality&quot;)
+    .when(&quot;Default&quot;, then=&quot;manager&quot;)
+    .build()
+)
+report = maintenance.check()
+assert not report[&quot;issues&quot;]
+assert not report[&quot;unreachable&quot;]
+</code></pre></section><section id="p1s7"><h2>Test transitions and find the nearest outcome</h2>
+<p>For each field the generator probes limits, cut points and their neighbors while holding other fields fixed. It adds witnesses for reachable terminal masks. Check outcomes against your own expected values. A counterfactual minimizes the number of altered fields, then summed integer steps. One step means one integer, day, smallest decimal increment or category switch. This ordering is a mathematical convention. It cannot determine whether an action is appropriate. Lock facts that cannot change. A missing solution returns None.</p>
+<pre><code class="language-python">job = {&quot;urgent&quot;: False, &quot;cost&quot;: &quot;750.00&quot;}
+answer = maintenance.nearest(job, &quot;manager&quot;, locked=[&quot;urgent&quot;])
+assert answer[&quot;changed&quot;] == {&quot;cost&quot;: [&quot;750.00&quot;, &quot;749.99&quot;]}
+assert maintenance.replay(answer[&quot;receipt&quot;]).value == &quot;manager&quot;
+assert maintenance.nearest(job, &quot;safety&quot;, locked=[&quot;urgent&quot;]) is None
+checks = [
+    (x, &quot;safety&quot; if x[&quot;urgent&quot;] else &quot;quality&quot; if Decimal(x[&quot;cost&quot;]) &gt;= 750 else &quot;manager&quot;)
+    for x in maintenance.boundaries(job)
+]
+assert maintenance.verify_cases(checks) == []
+</code></pre></section><section id="p1s8"><h2>Batch decisions and repeated simulations</h2>
+<p>Batch consumes an iterable lazily. Prepare materializes a snapshot. Index fields whose thresholds change frequently. The first preview builds any missing indexes on demand. The candidate must have the same schema. Output changes, reordering or a different matching strategy can force a complete scan. Rebuild the snapshot when source records change.</p>
+<pre><code class="language-python">jobs = [job, {&quot;urgent&quot;: True, &quot;cost&quot;: &quot;750.00&quot;}, {&quot;urgent&quot;: False, &quot;cost&quot;: &quot;800.00&quot;}]
+assert list(maintenance.batch(jobs)) == [&quot;quality&quot;, &quot;safety&quot;, &quot;quality&quot;]
+snapshot = maintenance.prepare(jobs).index(&quot;cost&quot;)
+new_spec = maintenance.document
+new_spec[&quot;version&quot;] = 2
+new_spec[&quot;rules&quot;][1][&quot;when&quot;][0][2] = &quot;760.00&quot;
+revision = Matrix(new_spec).publish()
+preview = snapshot.preview(revision)
+assert preview[&quot;changes&quot;] == [{&quot;index&quot;: 0, &quot;before&quot;: &quot;quality&quot;, &quot;after&quot;: &quot;manager&quot;}]
+assert preview[&quot;changes&quot;] == snapshot.preview(revision, incremental=False)[&quot;changes&quot;]
+</code></pre></section><section id="p1s9"><h2>Review, activate and roll back</h2>
+<p>The registry is an optional local SQLite event log. Its triggers reject updates and deletes. Policies receive strictly increasing versions. The application supplies authenticated identities and trusted role lists. These are local checks, and database administrators can change the database directly. Use one connection per thread. Activation checks the expected active version inside a write transaction. A rollback appends an event, preserving both versions and their original approvals.</p>
+<pre><code class="language-python">from decisionroom.registry import Registry
+
+registry = Registry(&quot;:memory:&quot;, reviewers={&quot;sam&quot;, &quot;leo&quot;}, operators={&quot;mia&quot;}, quorum=2)
+try:
+    for number, table, expected in [(1, maintenance, None), (2, revision, 1)]:
+        registry.submit(table, &quot;ada&quot;, &quot;Update repair threshold&quot;)
+        for reviewer in [&quot;sam&quot;, &quot;leo&quot;]:
+            registry.approve(&quot;maintenance&quot;, number, reviewer, &quot;Checked boundary cases&quot;)
+        registry.activate(&quot;maintenance&quot;, number, &quot;mia&quot;, &quot;Release&quot;, expected=expected)
+    assert registry.get(&quot;maintenance&quot;).evaluate(job) == &quot;manager&quot;
+    registry.activate(&quot;maintenance&quot;, 1, &quot;mia&quot;, &quot;Revert pilot&quot;, expected=2, rollback=True)
+    assert registry.get(&quot;maintenance&quot;).evaluate(job) == &quot;quality&quot;
+    assert registry.history(&quot;maintenance&quot;)[-1][&quot;action&quot;] == &quot;rollback&quot;
+finally:
+    registry.close()
+</code></pre></section><section id="p1s10"><h2>Studio grid</h2>
+<p>Use Edit grid to change rule names, conditions, results and priority. An empty cell matches every value. Enter a literal, a comparison such as &gt;= 750.00, a membership list such as in ["press","pump"], or several tests separated by spaces around &amp;&amp;. Quote text that resembles a number. Shift-click a range, copy it or fill down with Ctrl+D. Paste tab-separated values from a spreadsheet, undo or redo, then select Check and apply. The editor refuses changes with coverage errors. To explore alternatives, open Find the smallest change and enter an outcome and optional comma-separated locked fields. For full precision in the browser keep large integers within JavaScript's safe range.</p></section></article><article id="page2"><div class="eyebrow">CHAPTER 02</div><section id="p2s0"><h1>Procurement walkthrough</h1>
+<p>A buyer knows the order amount but has not yet classified the supplier. The buyer should only be asked for information that can affect routing. Run the blocks below in one Python session.</p></section><section id="p2s1"><h2>Infer columns from an order</h2>
+<p>Use a frozen dataclass when your application already has a typed request. Bounds define the domain that the analyzer will check. A string Literal gives the engine a finite supplier list.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+from decimal import Decimal
+from typing import Annotated, Literal
+from decisionroom import MISSING, Matrix
+from decisionroom.dsl import Bounds, Rules
+
+
+@dataclass(frozen=True)
+class Purchase:
+    amount: Annotated[Decimal, Bounds(Decimal(&quot;0&quot;), Decimal(&quot;9999.99&quot;))]
+    supplier: Literal[&quot;new&quot;, &quot;approved&quot;]
+    urgent: bool = False
+
+
+builder = Rules.for_model(Purchase, domain=&quot;procurement&quot;, version=1)
+amount, supplier, urgent = (builder.columns[k] for k in (&quot;amount&quot;, &quot;supplier&quot;, &quot;urgent&quot;))
+policy = (
+    builder.when(&quot;Urgent&quot;, urgent.is_(True), then=&quot;director&quot;)
+    .when(&quot;New vendor&quot;, supplier.is_(&quot;new&quot;), amount &gt;= Decimal(&quot;2000&quot;), then=&quot;director&quot;)
+    .when(&quot;Threshold&quot;, amount &gt;= Decimal(&quot;2000&quot;), then=&quot;finance&quot;)
+    .when(&quot;Routine&quot;, then=&quot;manager&quot;)
+    .build()
+)
+order = Purchase(Decimal(&quot;2000&quot;), &quot;approved&quot;)
+assert policy.evaluate(order) == &quot;finance&quot;
+</code></pre></section><section id="p2s2"><h2>Ask one useful question</h2>
+<p>A missing field and the MISSING singleton mean the same thing for partial evaluation. A default on a dataclass only applies when you construct the dataclass. Partial evaluation does not assume defaults.</p>
+<pre><code class="language-python">pending = policy.partial({&quot;amount&quot;: &quot;2000.00&quot;, &quot;urgent&quot;: False, &quot;supplier&quot;: MISSING})
+assert pending.possible_outcomes == {&quot;director&quot;, &quot;finance&quot;}
+assert pending.value is MISSING
+assert pending.next_question == &quot;supplier&quot;
+assert policy.partial({&quot;amount&quot;: &quot;100.00&quot;, &quot;urgent&quot;: False}).value == &quot;manager&quot;
+</code></pre>
+<p>The second call reaches a decision for either supplier class. Required facts are fields that can still affect an outcome under some completion. Ask again after each answer. The engine chooses the first influential field in canonical name order, without assuming a probability distribution.</p></section><section id="p2s3"><h2>Explain the result and compare alternatives</h2>
+<p>Hold supplier and urgency fixed. The permitted direction is non-increasing. A unit of amount means one cent, so the cost below is two points per cent. Review suggestions against business constraints before acting on them.</p>
+<pre><code class="language-python">answer = policy.decide(order)
+assert answer.matches == (&quot;Threshold&quot;, &quot;Routine&quot;)
+assert answer.selected == (&quot;Threshold&quot;,)
+choices = policy.alternatives(
+    order,
+    &quot;manager&quot;,
+    locked=[&quot;supplier&quot;, &quot;urgent&quot;],
+    costs={&quot;amount&quot;: 2},
+    directions={&quot;amount&quot;: &quot;decrease&quot;},
+    count=3,
+)
+assert [c[&quot;cost&quot;] for c in choices] == [2, 4, 6]
+assert choices[0][&quot;facts&quot;][&quot;amount&quot;] == &quot;1999.99&quot;
+assert all(policy.replay(c[&quot;receipt&quot;]).value == &quot;manager&quot; for c in choices)
+</code></pre></section><section id="p2s4"><h2>Audit a version without historical records</h2>
+<p>Change the finance threshold alone. A new supplier still goes to the director at the old threshold. For approved suppliers the only affected records are non-urgent orders between 2000.00 and 2099.99, inclusive.</p>
+<pre><code class="language-python">draft = policy.document
+draft[&quot;version&quot;] += 1
+draft[&quot;rules&quot;][2][&quot;when&quot;][0][2] = &quot;2100.00&quot;
+proposal = Matrix(draft).publish()
+impact = policy.diff(proposal)
+assert impact.total == 4_000_000
+assert impact.changed == 10_000
+assert not impact.new_conflicts
+for witness in impact.counterexamples:
+    assert policy.evaluate(witness) != proposal.evaluate(witness)
+</code></pre>
+<p>These are counts of distinct valid inputs. To estimate actual exposure, pass representative rows to impact or prepare a snapshot. A version bump alone leaves the routing function equivalent.</p></section><section id="p2s5"><h2>Strengthen the test suite</h2>
+<p>Start with independent business expectations. Generated fixtures capture current behavior, which can include existing mistakes. Mutation testing checks sensitivity to deleted rules and altered comparisons.</p>
+<pre><code class="language-python">assert not proposal.verify_cases(
+    [(order, &quot;manager&quot;), (Purchase(Decimal(&quot;2100&quot;), &quot;approved&quot;), &quot;finance&quot;)]
+)
+suite = proposal.generate_tests()
+assert not suite.coverage()[&quot;uncovered&quot;]
+suite.strengthen()
+assert not suite.mutations()[&quot;survived&quot;]
+source = suite.export_pytest()
+assert &quot;test_policy&quot; in source
+</code></pre>
+<p>Save the returned Python source as test_policy.py and run it with pytest if desired. It embeds the candidate document. To gate a replacement policy, run verify_cases with the saved fixtures against that candidate and review intentional differences. A mutation score covers only this generator's operators.</p></section></article><article id="page3"><div class="eyebrow">CHAPTER 03</div><section id="p3s0"><h1>Composition and interchange</h1></section><section id="p3s1"><h2>Share a fragment</h2>
+<p>A library is a Rules builder that may be incomplete. Include copies its rows into a receiving builder at the point of insertion. Use a prefix to avoid duplicate names. The receiving policy supplies the fallback and hit strategy.</p>
+<pre><code class="language-python">from decisionroom import Pipeline
+from decisionroom.dsl import Rules, boolean, category, integer
+
+urgent = boolean(&quot;urgent&quot;)
+common = Rules(&quot;shared&quot;, 1, urgent).when(&quot;priority&quot;, urgent.is_(True), then=&quot;high&quot;)
+repairs = integer(&quot;repairs&quot;, 0, 100)
+risk = (
+    Rules(&quot;inspection&quot;, 1, urgent, repairs)
+    .include(common, prefix=&quot;common.&quot;)
+    .when(&quot;Repeated&quot;, repairs &gt;= 2, then=&quot;high&quot;)
+    .when(&quot;Ordinary&quot;, then=&quot;low&quot;)
+    .build()
+)
+assert risk.decide({&quot;urgent&quot;: True, &quot;repairs&quot;: 0}).selected == (&quot;common.priority&quot;,)
+</code></pre></section><section id="p3s2"><h2>Connect two decisions</h2>
+<p>The keyword name of a step is the input name for later steps. A pipeline only accepts its external inputs. It rejects a caller supplying a computed risk value. Keep side effects such as assigning a ticket outside the decision.</p>
+<pre><code class="language-python">level = category(&quot;risk&quot;, &quot;high&quot;, &quot;low&quot;)
+routing = (
+    Rules(&quot;routing&quot;, 1, level)
+    .when(&quot;Escalate&quot;, level.is_(&quot;high&quot;), then=&quot;safety&quot;)
+    .when(&quot;Routine&quot;, then=&quot;manager&quot;)
+    .build()
+)
+desk = Pipeline(risk=risk, review=routing)
+trace = desk.decide({&quot;urgent&quot;: False, &quot;repairs&quot;: 2})
+assert trace[&quot;risk&quot;].value == &quot;high&quot;
+assert trace[&quot;review&quot;].value == &quot;safety&quot;
+assert routing.replay(trace[&quot;review&quot;].evidence).value == &quot;safety&quot;
+</code></pre></section><section id="p3s3"><h2>Exchange a bounded decision table in default mode</h2>
+<p>Export a single DMN 1.3 table and explicitly supply the bounds when reading it back. The engine compares outcomes across the entire declared domain. Imported row IDs become rule names. Retain the original JSON for replay of historical receipts.</p>
+<pre><code class="language-python">from decisionroom.dmn import export_dmn, load_dmn
+
+xml = export_dmn(risk)
+restored = load_dmn(xml, fields=risk.document[&quot;fields&quot;], domain=&quot;inspection&quot;, version=2)
+assert risk.diff(restored).equivalent
+assert restored.evaluate({&quot;urgent&quot;: False, &quot;repairs&quot;: 2}) == &quot;high&quot;
+</code></pre>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>DMN feature</th>
+<th>Supported scope</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shape</td>
+<td>One definitions element, one decision, one table, one scalar output</td>
+</tr>
+<tr>
+<td>Hit policies</td>
+<td>FIRST and UNIQUE</td>
+</tr>
+<tr>
+<td>Inputs</td>
+<td>Named fields with explicit type references and caller-supplied bounds</td>
+</tr>
+<tr>
+<td>Tests</td>
+<td>Wildcard, equality and one ordered literal comparison per cell</td>
+</tr>
+<tr>
+<td>Results</td>
+<td>Uniform string or integer values. The exported output is named route</td>
+</tr>
+<tr>
+<td>Outside the default subset</td>
+<td>General FEEL, formulas, ranges, multiple conditions per cell, membership, inequality by !=, aggregation, linked decisions and extensions</td>
+</tr>
+</tbody>
+</table></div>
+<p>The importer accepts plain XML text up to 262,144 characters. It rejects declaration constructs beginning with &lt;! including comments. Exchange trusted generated documents. External engine verification used normalized integer inputs and string outcomes. Internal round trips also exercise dates, categories, booleans and fixed decimals. Different DMN engines can interpret these types differently.</p></section><section id="p3s4"><h2>Migrate an existing two-field policy</h2>
+<p>The original Policy API uses an exclusive stop. Matrix uses inclusive bounds. Keep the legacy policy available to replay format 1 evidence. Store format 2 evidence with the new policy. This example exhausts the old finite domain before switching.</p>
+<pre><code class="language-python">from dataclasses import dataclass
+from enum import StrEnum
+from decisionroom import Case, Policy
+
+
+class Route(StrEnum):
+    REVIEW = &quot;review&quot;
+    ROUTINE = &quot;routine&quot;
+
+
+@dataclass
+class Inspection:
+    repairs: int
+    urgent: bool
+
+
+legacy = Policy(
+    domain=&quot;maintenance&quot;,
+    version=1,
+    facts=Inspection,
+    routes=Route,
+    metric=&quot;repairs&quot;,
+    flag=&quot;urgent&quot;,
+    stop=101,
+    cases=(Case(&quot;Urgent&quot;, Route.REVIEW, flag=True), Case(&quot;Normal&quot;, Route.ROUTINE, flag=False)),
+)
+modern = (
+    Rules(&quot;maintenance&quot;, 2, urgent, repairs)
+    .when(&quot;Urgent&quot;, urgent.is_(True), then=&quot;review&quot;)
+    .when(&quot;Normal&quot;, then=&quot;routine&quot;)
+    .build()
+)
+for n in range(101):
+    for flag in (True, False):
+        job = Inspection(n, flag)
+        assert legacy.decide(job).route.value == modern.evaluate(job)
+</code></pre></section><section id="p3s5"><h2>Exchange linked decisions</h2>
+<p>Use the extended profile for ordered dependencies. Step names must be identifiers. The importer requires schema metadata for every decision and checks each local reference against the actual input columns. Forward references, cycles, remote references and multiple tables per decision are rejected. Keep models within 32 decisions and the XML size limit.</p>
+<pre><code class="language-python">from decisionroom.dmn import export_pipeline, load_pipeline
+
+schemas = {
+    name: {k: step.document[k] for k in (&quot;domain&quot;, &quot;version&quot;, &quot;fields&quot;)}
+    for name, step in desk.steps.items()
+}
+linked = load_pipeline(export_pipeline(desk), schemas)
+assert linked.diagram() == ((&quot;risk&quot;, &quot;review&quot;),)
+for name, step in desk.steps.items():
+    step.diff(linked.steps[name]).prove_equivalent()
+</code></pre></section></article><article id="page4"><div class="eyebrow">CHAPTER 04</div><section id="p4s0"><h1>API reference</h1></section><section id="p4s1"><h2>How a decision runs</h2>
+<p>A schema defines legal inputs. Each ordered row tests a conjunction of conditions. Every matching row supplies one result. A hit policy decides which results to use. The uncompiled interpreter, compiled plan and receipt generator accept the same typed records. The explanation path evaluates rows independently so it can name every match.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Entry point</th>
+<th>Input</th>
+<th>Return or effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>decisionroom.Matrix</td>
+<td>JSON-compatible document</td>
+<td>Indexed table. Construction checks shape, field bounds and condition types</td>
+</tr>
+<tr>
+<td>Matrix.document</td>
+<td>Property</td>
+<td>Fresh JSON-compatible copy. Edit it, increment version and construct another table</td>
+</tr>
+<tr>
+<td>check(limit=50000)</td>
+<td>Optional state budget</td>
+<td>cells, states, issues and unreachable rule names</td>
+</tr>
+<tr>
+<td>publish()</td>
+<td>No arguments</td>
+<td>Same table after validating coverage. It never writes a release</td>
+</tr>
+<tr>
+<td>evaluate(facts)</td>
+<td>Mapping or dataclass instance</td>
+<td>Selected scalar or tuple</td>
+</tr>
+<tr>
+<td>decide(facts)</td>
+<td>Same</td>
+<td>Outcome with value, matches, selected, evidence and explain()</td>
+</tr>
+<tr>
+<td>replay(evidence)</td>
+<td>Receipt dictionary</td>
+<td>Recomputed Outcome. Raises ValueError on a policy or content mismatch</td>
+</tr>
+<tr>
+<td>partial(facts)</td>
+<td>Mapping containing any subset</td>
+<td>Possible outcomes, influential fields, next question and known value or MISSING</td>
+</tr>
+<tr>
+<td>compiled()</td>
+<td>Published or valid table</td>
+<td>Compiled evaluator with evaluate and batch</td>
+</tr>
+<tr>
+<td>Pipeline(**steps)</td>
+<td>Named matrices in dependency order</td>
+<td>decide returns a read-only mapping of step names to Outcomes</td>
+</tr>
+</tbody>
+</table></div>
+<p>For incomplete records omit unknown keys or set them to MISSING. An explicit None is invalid. A partial decision has no complete receipt. Obtain a full decision before recording evidence.</p></section><section id="p4s2"><h2>Schema and condition syntax</h2>
+<p>A document requires domain, version, fields, rules and mode. Version is a positive integer. Each row has name, when and then. Each test is a three-item list containing a field name, operator and literal. Rules must have distinct nonblank names. Use a nonempty list of values for membership.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Builder</th>
+<th>Wire type</th>
+<th>Accepted facts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>integer(name, low, high)</td>
+<td>integer</td>
+<td>Python int excluding bool</td>
+</tr>
+<tr>
+<td>boolean(name)</td>
+<td>boolean</td>
+<td>True or False</td>
+</tr>
+<tr>
+<td>money(name, low, high, scale=2)</td>
+<td>decimal</td>
+<td>Decimal or decimal string, up to 18 integer digits and the declared scale</td>
+</tr>
+<tr>
+<td>calendar(name, low, high)</td>
+<td>date</td>
+<td>date or canonical YYYY-MM-DD, excluding datetime</td>
+</tr>
+<tr>
+<td>category(name, *choices)</td>
+<td>category</td>
+<td>One of up to 1,024 distinct, nonempty strings</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use is_, is_not and one_of for equality, inequality and membership. On ordered columns use &lt;, &lt;=, &gt; or &gt;=. Pass separate conditions to when. Python and, or and chained comparisons force truth testing and are unsuitable for building a rule. Separate rows can express alternatives. Check overlaps when using unique.</p>
+<p>Rules.for_model resolves trusted dataclass annotations. Supported fields include int, bool, Decimal, date, string Literal and StrEnum. By default integers span signed 64-bit values, dates span Python's full date range and decimals allow 18 integer digits and two fractional places. Annotated with Bounds narrows the domain. Use explicit builder variables for the most precise static type checking. Runtime-inferred names are dictionary keys. No model code is loaded from a Studio export.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Selection</th>
+<th>No matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>first</td>
+<td>Earliest matching row</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>unique</td>
+<td>Exactly one matching row, even when multiple results agree</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>collect</td>
+<td>Tuple of results in source order, preserving duplicates</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>count</td>
+<td>Number of matching rows</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>sum, min, max</td>
+<td>Aggregate all matching integer results</td>
+<td>Error</td>
+</tr>
+</tbody>
+</table></div>
+<p>An unconditional row participates in every aggregation. Use a zero-weight fallback for sums. A fallback in count adds one even when other rows match. A published unique table needs mutually exclusive, exhaustive rows.</p></section><section id="p4s3"><h2>Analysis and tests</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>diff(other)</td>
+<td>Exact count of changed inputs, total cardinality, grouped regions, witnesses, new conflicts and symbolic state count. Includes gaps and unique overlaps as observable outcomes</td>
+</tr>
+<tr>
+<td>compare(other, facts)</td>
+<td>Two results for one record</td>
+</tr>
+<tr>
+<td>comparator(other)</td>
+<td>Reusable callable returning both results from one validation</td>
+</tr>
+<tr>
+<td>impact(other, records)</td>
+<td>Ordered changes containing zero-based index, before and after</td>
+</tr>
+<tr>
+<td>nearest(facts, target, locked=())</td>
+<td>Minimizes changed fields first, then total distance. Returns one answer or None</td>
+</tr>
+<tr>
+<td>alternatives(facts, target, count=3, costs={}, directions={}, locked=())</td>
+<td>Ranks by weighted distance, then changed fields and encoded value order. Returns zero to 50 answers with replayable receipts</td>
+</tr>
+<tr>
+<td>boundaries(facts)</td>
+<td>Generates adjacent points, bounds and terminal witnesses</td>
+</tr>
+<tr>
+<td>verify_cases(cases)</td>
+<td>Returns indexed failures for pairs of facts and expected output</td>
+</tr>
+<tr>
+<td>generate_tests(seed=None)</td>
+<td>A regression suite with cases, coverage(), mutations(), strengthen() and export_pytest()</td>
+</tr>
+</tbody>
+</table></div>
+<p>Costs must be positive integers. Directions are increase and decrease, with equality allowed. Apply them only to ordered columns. Locked fields never change. If the target already holds, the cheapest answer is the original record. Invalid objectives or unsupported constraints can raise ValueError. Distances use one step per integer unit, smallest fixed decimal increment, day or categorical switch.</p>
+<p>Diff requires equal schemas. It compares outcomes, ignoring row names, versions and evidence. Regions group completions that share the same pair of residual rule masks. Each group includes a count and one witness, and may contain disconnected intervals. A new overlap is reported for a change from another outcome into an overlap. Two already-invalid overlapping regions can compare equal. Check each draft separately.</p></section><section id="p4s4"><h2>Batch execution and history</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Entry point</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>batch(records)</td>
+<td>Lazy ordered map over complete facts</td>
+</tr>
+<tr>
+<td>compiled().batch(records, workers=1, chunk_size=4096, backend="auto")</td>
+<td>Bounded parallel submission, result order preserved</td>
+</tr>
+<tr>
+<td>prepare(records)</td>
+<td>Encode and retain a column snapshot and baseline outputs</td>
+</tr>
+<tr>
+<td>snapshot.index(*fields)</td>
+<td>Prebuild value-to-record indexes for later use</td>
+</tr>
+<tr>
+<td>snapshot.preview(other, incremental=True)</td>
+<td>Return total, examined and changes. Set incremental=False for the full prepared scan</td>
+</tr>
+<tr>
+<td>Registry(path, reviewers=..., operators=..., quorum=1)</td>
+<td>Open a local history. Use one connection per thread and close it</td>
+</tr>
+<tr>
+<td>submit(matrix, actor, reason)</td>
+<td>Append a validated policy with a higher version</td>
+</tr>
+<tr>
+<td>approve(domain, version, actor, reason)</td>
+<td>Record a distinct non-author review</td>
+</tr>
+<tr>
+<td>activate(domain, version, actor, reason, expected=...)</td>
+<td>Check authority, active version and current quorum in one write transaction</td>
+</tr>
+<tr>
+<td>activate(..., rollback=True)</td>
+<td>Return to a lower previously activated version with its original votes</td>
+</tr>
+<tr>
+<td>current(domain), get(domain, version=None), history(domain)</td>
+<td>Read active number, selected table or ordered event metadata</td>
+</tr>
+</tbody>
+</table></div>
+<p>The registry accepts a trusted caller's identities. Replacing the configured reviewer list changes which previous votes count. Expected version detects a different active version. It cannot detect an intervening release followed by rollback to the same version. Direct database administrators remain trusted.</p></section><section id="p4s5"><h2>Runtime limits</h2>
+<p>The schema permits at most 64 fields and 256 rows. The default symbolic state limit is 50,000. Coverage, partial and pairwise comparison also cap their transition work at five million. The weighted search has a two-million work limit. Excess work raises an exception. Reducing the input domain, splitting a policy or pinning known facts can help. A failed proof never establishes equivalence.</p></section></article><article id="page5"><div class="eyebrow">CHAPTER 05</div><section id="p5s0"><h1>Performance and troubleshooting</h1></section><section id="p5s1"><h2>Choose an execution path</h2>
+<p>A developer evaluating one order can start with evaluate. A service explaining a past outcome needs decide and a protected copy of its evidence. For repeated evaluation of the same schema, compile once and reuse the plan. The compiler generates instructions from numeric positions. User names and literals remain data. Plans keep a bounded cache of dates. They do not cache completed decisions.</p>
+<pre><code class="language-python">from decisionroom import Matrix
+from decisionroom.examples import cases, example
+
+orders = Matrix(example(&quot;procurement&quot;)).publish()
+rows = list(cases(&quot;procurement&quot;))
+plan = orders.compiled()
+expected = list(orders.batch(rows))
+assert list(plan.batch(rows)) == expected
+assert list(plan.batch(rows, workers=2, backend=&quot;threads&quot;, chunk_size=32)) == expected
+</code></pre>
+<p>Auto uses processes with the GIL enabled and threads when disabled. Serial execution avoids worker startup. Put process-based callers in a Python file behind the standard main guard. Rows must be pickleable. The script below prints 162 when run directly. It also works in a clean source extraction.</p>
+<pre><code class="language-python">from decisionroom import Matrix
+from decisionroom.examples import cases, example
+
+
+def run_orders():
+    table = Matrix(example(&quot;procurement&quot;)).publish()
+    results = list(table.compiled().batch(cases(&quot;procurement&quot;), workers=2, chunk_size=40))
+    assert results == list(table.batch(cases(&quot;procurement&quot;)))
+    print(len(results))
+
+
+if __name__ == &quot;__main__&quot;:
+    run_orders()
+</code></pre>
+<p>If an input iterator performs database queries, keep the connection in the parent and pass plain dictionaries to workers. A worker failure can arrive after earlier outputs have been consumed. Make downstream writes transactional or idempotent.</p></section><section id="p5s2"><h2>Debug a coverage error</h2>
+<p>A strict table with an inclusive threshold and its inclusive inverse overlaps at the boundary. Check the concrete witness before editing the rule.</p>
+<pre><code class="language-python">from decisionroom import Matrix
+from decisionroom.dsl import Rules, integer
+
+days = integer(&quot;days&quot;, 0, 30)
+valid = (
+    Rules(&quot;due&quot;, 1, days, mode=&quot;unique&quot;)
+    .when(&quot;Fresh&quot;, days &lt; 7, then=&quot;wait&quot;)
+    .when(&quot;Late&quot;, days &gt;= 7, then=&quot;escalate&quot;)
+    .build()
+)
+bad = valid.document
+bad[&quot;rules&quot;][0][&quot;when&quot;][0][1] = &quot;&lt;=&quot;
+draft = Matrix(bad)
+assert draft.check()[&quot;issues&quot;][0][&quot;facts&quot;] == {&quot;days&quot;: 7}
+assert valid.diff(draft).changed == 1
+assert valid.diff(draft).new_conflicts
+try:
+    draft.publish()
+except ValueError as error:
+    assert &quot;overlap&quot; in str(error)
+else:
+    raise AssertionError(&quot;The overlapping table was accepted&quot;)
+</code></pre></section><section id="p5s3"><h2>Diagnose unexpected results</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>First check</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No match</td>
+<td>Inspect check().issues</td>
+<td>Supply a missing interval or intentional fallback</td>
+</tr>
+<tr>
+<td>Multiple matches</td>
+<td>Read the overlap witness and rule names</td>
+<td>Decide which rule owns the boundary</td>
+</tr>
+<tr>
+<td>A rule never fires</td>
+<td>Inspect unreachable</td>
+<td>Check earlier rows and impossible conjunctions</td>
+</tr>
+<tr>
+<td>An integer is rejected</td>
+<td>Check whether a bool or decimal string was submitted</td>
+<td>Parse inputs before evaluation</td>
+</tr>
+<tr>
+<td>Decimal precision error</td>
+<td>Inspect trailing fractional digits</td>
+<td>Choose the business rounding convention outside the engine</td>
+</tr>
+<tr>
+<td>Unexpected question</td>
+<td>Check which keys were omitted</td>
+<td>Declare known constraints. Missing values span the legal domain</td>
+</tr>
+<tr>
+<td>No counterfactual</td>
+<td>Inspect the target type, locked fields and permitted directions</td>
+<td>Verify feasibility without changing protected facts</td>
+</tr>
+<tr>
+<td>Budget exceeded</td>
+<td>Check rule count, field partitions and hit strategy</td>
+<td>Split the table. Record the result as inconclusive</td>
+</tr>
+<tr>
+<td>Stale activation</td>
+<td>Read current and history</td>
+<td>Reload the approved candidate and review intervening events</td>
+</tr>
+<tr>
+<td>Replay mismatch</td>
+<td>Load the exact policy version</td>
+<td>Preserve the original evidence. Check data conversion and version selection</td>
+</tr>
+<tr>
+<td>Studio loses a draft</td>
+<td>Browser tab was refreshed or examples switched</td>
+<td>Use Export draft before leaving the page</td>
+</tr>
+<tr>
+<td>Parallel execution fails</td>
+<td>Check the main guard and worker serialization</td>
+<td>Start with serial evaluation and isolate the failing record</td>
+</tr>
+</tbody>
+</table></div></section><section id="p5s4"><h2>Verification and release discipline</h2>
+<p>Run the unit suite, tutorial runner and both domain fixtures before changing a published policy. Check diff against the prior release and review at least one witness from each changed group. Evaluate impact on authorized sample records separately. Store the approved document, version and review history. A receipt contains the full inputs and rule document. Restrict access and avoid logging raw receipts. Replay can verify consistency with a pinned policy but cannot establish the identity of its author.</p>
+<p>Python 3.15 uses native sentinel and frozendict when present. Earlier supported interpreters use an enum singleton and a read-only mapping proxy. Compare MISSING by identity and use mapping methods on traces. Use JSON-compatible facts rather than serializing missing markers. The core requires no third-party runtime packages. Development, benchmarks and rebuilding the offline guide use separate tools.</p></section></article><article id="page6"><div class="eyebrow">CHAPTER 06</div><section id="p6s0"><h1>Explain a disputed decision</h1>
+<p>A maintenance planner expects quality review for a repair costing 750.00. Safety gets it instead. Start with the exact version that produced the receipt.</p></section><section id="p6s1"><h2>Find the deciding facts</h2>
+<pre><code class="language-python">from decisionroom import Matrix
+from decisionroom.examples import example
+
+policy = Matrix(example(&quot;maintenance&quot;)).publish()
+job = dict(urgent=True, repairs=1, cost=&quot;750.00&quot;, inspection=&quot;2026-01-01&quot;, asset=&quot;pump&quot;)
+receipt = policy.decide(job)
+assert receipt.value == &quot;safety&quot;
+assert receipt.minimal_evidence == {&quot;urgent&quot;: True}
+assert receipt.replay() == receipt
+assert policy.partial(receipt.minimal_evidence).value == receipt.value
+</code></pre>
+<p>Here urgency alone guarantees safety. The other facts can take any legal values. A smallest sufficient subset need not be unique. The search returns the first minimum in the engine's field order and stops with an error after 4,096 subsets. An irrelevant fact is outside this certificate for this case. It can still matter elsewhere. Keep the full evidence for replay against a trusted policy.</p></section><section id="p6s2"><h2>Distinguish a failed condition from a lower priority</h2>
+<pre><code class="language-python">reasons = receipt.why_not(&quot;quality&quot;)
+threshold = next(item for item in reasons if item[&quot;rule&quot;] == &quot;Threshold&quot;)
+assert threshold[&quot;failed&quot;] == [] and not threshold[&quot;selected&quot;]
+assert not receipt.how_to(&quot;quality&quot;, locked=[&quot;urgent&quot;])
+assert receipt.how_to(&quot;quality&quot;)[0][&quot;changed&quot;] == {&quot;urgent&quot;: [True, False]}
+</code></pre>
+<p>Threshold matched. Immediate review took priority. This alternative is a sensitivity test. Never change a factual safety flag to force a different route. For aggregate modes, why_not lists individual rows returning the target. Use how_to to search for the combined result.</p></section><section id="p6s3"><h2>Ask only for information that could still matter</h2>
+<pre><code class="language-python">assert policy.questionnaire({&quot;urgent&quot;: True}) == ()
+order = policy.questionnaire({}, {&quot;inspection&quot;: 8, &quot;cost&quot;: 4})
+assert order[-1] == &quot;inspection&quot;
+</code></pre>
+<p>Recompute the list after each answer. Positive integer costs rank influential fields, defaulting to one. The ordering is greedy. It makes no assumptions about the probability of each answer.</p></section><section id="p6s4"><h2>Review a proposed edit</h2>
+<pre><code class="language-python">analysis = policy.analyze()
+diagram = analysis.diagram
+assert diagram.evaluate(job) == &quot;safety&quot;
+assert diagram.regions()
+draft = policy.document
+draft[&quot;mode&quot;] = &quot;unique&quot;
+broken = Matrix(draft)
+review = analysis.review(broken)
+assert not review[&quot;safe&quot;]
+assert len(broken.analyze().conflict_cores[0][&quot;rules&quot;]) == 2
+shorter = analysis.simplify()
+assert policy.diff(shorter).prove_equivalent()
+</code></pre>
+<p>The diagram orders fields by surviving rows, shares identical subtrees and removes unnecessary splits. Each path describes disjoint inclusive bounds. Omitted fields vary freely. Category bounds use declaration order. Limit region enumeration with regions(limit=100). An exceeded budget means the result is unknown.</p>
+<p>The check returns one witness per issue kind. A pair of matching rows proves a UNIQUE conflict. Review compares a valid baseline against the draft over the full common schema. A safe change can still reroute cases. Examine changed counts and witnesses. Simplification tries deleting conditions and rows with an equivalence check after each edit. It preserves outcomes, can change explanations and has no guarantee of producing the smallest table.</p></section><section id="p6s5"><h2>Repeat the investigation in Studio</h2>
+<ol>
+<li>Select Maintenance, set the five inputs above and run the case. Read the highlighted row and the applied conditions under the result.</li>
+<li>Save checkpoint. Move Threshold above Immediate review, then use Compare case. The saved decision goes to safety and the draft goes to quality. The impact count always uses the original example as its baseline.</li>
+<li>Restore and confirm. Clear removes the browser copy. Checkpoints persist as plain JSON in local storage for this origin, one per example. Use synthetic data only. Saving a checkpoint does not publish it.</li>
+<li>In Edit grid, select a condition. Use Cell expression for suggestions and Enter to return. Previous and Next page through 32 rows at a time. Export TSV writes rows without headers. Paste at the first cell of a matching schema. A leading apostrophe protects spreadsheet-sensitive text on export. Use JSON for tabs, newlines, schema changes and lossless archival.</li>
+</ol></section></article><article id="page7"><div class="eyebrow">CHAPTER 07</div><section id="p7s0"><h1>Write a policy in Python</h1></section><section id="p7s1"><h2>Choose the smallest API that fits</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Start with</th>
+<th>What you can verify</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reusable, named rows in code</td>
+<td>DecisionTable</td>
+<td>The same coverage and diff checks as Matrix</td>
+</tr>
+<tr>
+<td>Dynamic columns or documents</td>
+<td>Rules or Matrix</td>
+<td>Finite-domain proofs, generated tests and replay</td>
+</tr>
+<tr>
+<td>Relationships between two inputs</td>
+<td>Expressions</td>
+<td>Concrete tests and a trace of derived values</td>
+</tr>
+<tr>
+<td>Frequently edited form</td>
+<td>Matrix.session</td>
+<td>Recompute changed fields and compare against a fresh decision</td>
+</tr>
+</tbody>
+</table></div></section><section id="p7s2"><h2>Declare rows in priority order</h2>
+<pre><code class="language-python">from decisionroom import DecisionTable, rule, otherwise
+from decisionroom.dsl import boolean, integer
+
+
+class Purchase(DecisionTable):
+    high = boolean(&quot;high&quot;)
+    bids = integer(&quot;bids&quot;, 0, 100)
+    escalation = rule(high.is_(True), then=&quot;director&quot;)
+    tender = rule(bids &lt; 2, then=&quot;review&quot;)
+    routine = otherwise(&quot;manager&quot;)
+
+
+orders = Purchase.build(domain=&quot;procurement&quot;, version=1).publish()
+assert orders.evaluate({&quot;high&quot;: False, &quot;bids&quot;: 1}) == &quot;review&quot;
+</code></pre>
+<p>Attributes name the rows. Column names are the keys in facts. The default mode is first. Overriding a base attribute retains its original position. Inspect the built document before changing inherited precedence. Use is_ for equality and separate tests for conjunction.</p></section><section id="p7s3"><h2>Change a form without rebuilding the policy</h2>
+<pre><code class="language-python">session = orders.session({&quot;high&quot;: False, &quot;bids&quot;: 1})
+assert session.update(bids=2) == &quot;manager&quot;
+assert session.recomputed == (&quot;bids&quot;,)
+assert session.patch({&quot;bids&quot;: 2}) == &quot;manager&quot;
+assert not session.recomputed
+try:
+    session.update(high=True, bids=-1)
+except ValueError:
+    assert session.evaluate() == &quot;manager&quot;
+else:
+    raise AssertionError(&quot;Invalid patch accepted&quot;)
+</code></pre>
+<p>A session owns one complete record. It validates the patch before replacing any values and updates a tree of row masks. Give each form its own session. Use partial for an incomplete form and a compiled plan for independent rows.</p></section><section id="p7s4"><h2>Compare the quote with its own budget</h2>
+<pre><code class="language-python">from decimal import Decimal
+from decisionroom.expressions import Expressions, ref, call
+
+price = ref(&quot;quote.unit&quot;)
+total = price * ref(&quot;quote.qty&quot;) + ref(&quot;shipping&quot;).coalesce(Decimal(&quot;0&quot;))
+quotes = Expressions(derived={&quot;total&quot;: total}, functions={&quot;length&quot;: len})
+quotes.when(&quot;over&quot;, ref(&quot;total&quot;) &gt; ref(&quot;budget&quot;), then=&quot;finance&quot;)
+quotes.when(&quot;thin&quot;, call(&quot;length&quot;, ref(&quot;offers&quot;)) &lt; 2, then=&quot;review&quot;)
+quotes.when(&quot;ok&quot;, then=&quot;manager&quot;)
+facts = {
+    &quot;quote&quot;: {&quot;qty&quot;: 3, &quot;unit&quot;: Decimal(&quot;10.05&quot;)},
+    &quot;shipping&quot;: None,
+    &quot;budget&quot;: Decimal(&quot;30.14&quot;),
+    &quot;offers&quot;: [&quot;a&quot;, &quot;b&quot;],
+}
+answer = quotes.decide(facts)
+assert answer.rule == &quot;over&quot; and answer.derived[&quot;total&quot;] == Decimal(&quot;30.15&quot;)
+assert quotes.evaluate(facts | {&quot;budget&quot;: Decimal(&quot;30.15&quot;)}) == &quot;manager&quot;
+</code></pre>
+<p>Use trusted mappings or dataclasses. Null is explicit. Missing mapping keys raise KeyError. Derived expressions run in insertion order, with shared expression objects memoized per decision. Register pure functions only. The engine rejects scalar floats and traps inexact decimal results at 60 digits. A registered function remains Python code with access to the process. Validate the types of nested data at the boundary.</p></section><section id="p7s5"><h2>Combine calendar arithmetic with a collection</h2>
+<pre><code class="language-python">from datetime import date, timedelta
+
+visits = Expressions()
+visits.when(
+    &quot;due&quot;,
+    ref(&quot;last&quot;) + timedelta(days=30) &lt;= ref(&quot;today&quot;),
+    ref(&quot;tags&quot;).contains(&quot;critical&quot;),
+    then=&quot;inspect&quot;,
+)
+visits.when(&quot;later&quot;, then=&quot;wait&quot;)
+assert (
+    visits.evaluate(
+        {&quot;last&quot;: date(2026, 1, 1), &quot;today&quot;: date(2026, 1, 31), &quot;tags&quot;: [&quot;critical&quot;]}
+    )
+    == &quot;inspect&quot;
+)
+assert &quot;symbolic&quot; not in visits.capabilities
+</code></pre>
+<p>For a provable downstream table, compute a small trusted classification first and pass it to a bounded Matrix. Proofs then apply to that classification boundary. Test the preprocessing independently, including rounding, missing values and dates.</p></section></article><article id="page8"><div class="eyebrow">CHAPTER 08</div><section id="p8s0"><h1>Deploy a correction and recover</h1>
+<p>A procurement team changes the finance threshold by one cent. Rehearse the release with an in-memory SQLite registry and a controllable UTC clock. A file path instead of :memory: keeps events across restarts.</p></section><section id="p8s1"><h2>Start with a reviewed baseline</h2>
+<pre><code class="language-python">from datetime import UTC, date, datetime, timedelta
+from decisionroom import Matrix
+from decisionroom.examples import example, cases
+from decisionroom.registry import Registry
+from decisionroom.release import coverage_at_least, mutation_score_at_least, no_new_conflicts
+
+now = datetime(2026, 1, 2, tzinfo=UTC)
+store = Registry(&quot;:memory:&quot;, reviewers=[&quot;lee&quot;], operators=[&quot;sam&quot;], clock=lambda: now)
+domain = &quot;procurement&quot;
+live = Matrix(example(domain))
+first = store.propose(live)
+first.submit(&quot;ana&quot;, &quot;Establish baseline&quot;)
+store.approve(domain, 3, &quot;lee&quot;, &quot;Checked routing&quot;)
+first.activate(&quot;sam&quot;, &quot;Begin pilot&quot;)
+day = date(2026, 1, 1)
+store.schedule(domain, 3, &quot;sam&quot;, &quot;January rules&quot;, start=day)
+original_cutoff = now
+</code></pre>
+<p>Activation controls the current version. Scheduling controls date-based resolution independently. An approved table can be scheduled before activation. Supply authenticated actor IDs from the host application. The registry trusts those IDs. SQLite triggers guard against accidental edits by normal clients. Protect the file and its backups separately.</p></section><section id="p8s2"><h2>Verify the intent and observe impact</h2>
+<pre><code class="language-python">draft = live.document
+draft[&quot;version&quot;] = 4
+draft[&quot;rules&quot;][2][&quot;when&quot;][0][2] = &quot;2000.01&quot;
+release = store.propose(Matrix(draft), baseline=live).require(
+    no_new_conflicts(), coverage_at_least(1), mutation_score_at_least(0.95)
+)
+order = dict(high=False, bids=2, amount=&quot;2000.00&quot;, due=&quot;2026-01-01&quot;, supplier=&quot;approved&quot;)
+expectations = [(order, &quot;manager&quot;)]
+assert release.verify(expectations)[&quot;ok&quot;]
+assert len(release.shadow(cases(domain))) == 16
+now += timedelta(days=1)
+release.submit(&quot;ana&quot;, &quot;Correct threshold&quot;, tests=expectations)
+store.approve(domain, 4, &quot;lee&quot;, &quot;Reviewed all 16 changes&quot;)
+assert release.canary(&quot;account-7&quot;, order, 0).value == &quot;finance&quot;
+assert release.canary(&quot;account-7&quot;, order, 100).value == &quot;manager&quot;
+</code></pre>
+<p>Publish rejects gaps and conflicting unique rows. The coverage gate measures selected rows. Mutation scoring excludes equivalent mutants and fails the gate when no score exists. Generated tests learn from the policy. Independent business expectations catch a wrong policy that is internally consistent. Gates and supplied cases live on the Release object. The lower-level Registry API can activate an approved version directly. Enforce use of the release path in the host and retain the review evidence there.</p>
+<p>For a partial rollout, pass an integer percent and a stable, non-sensitive string. The same domain, version and subject map to a repeatable CRC32 bucket. This is for sampling only. Each call reruns the gates and reads approvals. Keep this pilot path away from high-volume routing.</p></section><section id="p8s3"><h2>Reconstruct what was known</h2>
+<pre><code class="language-python">release.activate(&quot;sam&quot;, &quot;Pilot accepted&quot;)
+store.schedule(
+    domain,
+    4,
+    &quot;sam&quot;,
+    &quot;Retroactive correction&quot;,
+    start=day,
+    end=day + timedelta(days=31),
+    replace=True,
+)
+old = store.simulate(domain, [(day, order)], known_at=original_cutoff)
+new = store.simulate(domain, [(day, order)], known_at=now)
+assert (old[0].value, new[0].value) == (&quot;finance&quot;, &quot;manager&quot;)
+assert store.resolve(domain, effective_on=date(2026, 2, 1)).document[&quot;version&quot;] == 3
+</code></pre>
+<p>Use a business date for effective_on and a timezone-aware datetime for known_at. Convert source timestamps to your business timezone before taking the date. The interval includes its start and excludes its end. Replacement overlays the old schedule. The last matching event recorded by the cutoff wins. Use an ordered clock. Identical instants cannot distinguish individual writes.</p></section><section id="p8s4"><h2>Roll back both paths</h2>
+<pre><code class="language-python">now += timedelta(days=1)
+store.activate(domain, 3, &quot;sam&quot;, &quot;Return to baseline&quot;, expected=4, rollback=True)
+store.retire(domain, 4, &quot;sam&quot;, &quot;Withdraw January correction&quot;)
+assert store.current(domain) == 3
+assert store.simulate(domain, [(day, order)])[0].value == &quot;finance&quot;
+assert (
+    store.simulate(domain, [(day, order)], known_at=now - timedelta(days=1))[0].value
+    == &quot;manager&quot;
+)
+store.close()
+</code></pre>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Recovery</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stale baseline</td>
+<td>Reload the active policy, review the new difference and issue a higher version if the proposal changed</td>
+</tr>
+<tr>
+<td>Missing approval</td>
+<td>Check quorum, author identity and current reviewer membership</td>
+</tr>
+<tr>
+<td>Unexpected historical route</td>
+<td>Inspect both dates and schedule events. Retirement hides that version from all effective dates at later cutoffs</td>
+</tr>
+<tr>
+<td>No schedule</td>
+<td>Handle LookupError explicitly. Falling back silently to the active version can misstate history</td>
+</tr>
+<tr>
+<td>Interrupted rollout</td>
+<td>Reopen the file and read current and history. Activation, scheduling and retirement use separate transactions. Reconcile each before retrying</td>
+</tr>
+</tbody>
+</table></div>
+<p>The business calendar skips Saturdays, Sundays and supplied holiday dates. A zero-day shift preserves the start. Use it for deadlines. It has no intraday business hours or regional holiday database.</p></section></article><article id="page9"><div class="eyebrow">CHAPTER 09</div><section id="p9s0"><h1>Migrate and automate</h1></section><section id="p9s1"><h2>Choose a migration boundary</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Existing application</th>
+<th>First pilot</th>
+<th>Acceptance test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python conditionals or rule-engine</td>
+<td>Extract one pure routing function. Declare precise input bounds and preserve branch order</td>
+<td>Compare both functions on historical facts, boundary values and invalid inputs</td>
+</tr>
+<tr>
+<td>business-rules or durable_rules</td>
+<td>Convert pure conditions into a table. Keep callbacks, state and retries in the host</td>
+<td>Check route equality and verify that shadow execution has no side effects</td>
+</tr>
+<tr>
+<td>Viewflow or plain Django</td>
+<td>Call a pinned evaluator where the route is chosen. Persist the version and receipt with the business transaction</td>
+<td>Run the same cases through old and new branches. Rehearse a rollback</td>
+</tr>
+<tr>
+<td>SpiffWorkflow, pyDMNrules, Camunda FEEL or Drools</td>
+<td>Inventory hit policies, numerical conventions and dependencies first</td>
+<td>Run shared examples through both runtimes. Require a reviewed mapping for unsupported semantics</td>
+</tr>
+</tbody>
+</table></div>
+<p>No importer translates arbitrary Python, DRL or FEEL programs. Keep the original runtime for unsupported features. The local lab compares outcomes on synthetic policies. Its timings do not predict application latency.</p></section><section id="p9s2"><h2>Check an extended table</h2>
+<pre><code class="language-python">from decisionroom import Matrix
+from decisionroom.examples import example
+from decisionroom.dmn import compatibility, export_dmn, load_dmn
+
+doc = example(&quot;maintenance&quot;)
+doc[&quot;rules&quot;][1][&quot;when&quot;] = [
+    [&quot;asset&quot;, &quot;in&quot;, [&quot;press&quot;, &quot;pump&quot;]],
+    [&quot;repairs&quot;, &quot;&gt;=&quot;, 2],
+    [&quot;repairs&quot;, &quot;&lt;&quot;, 5],
+]
+policy = Matrix(doc)
+schema = {k: doc[k] for k in (&quot;fields&quot;, &quot;domain&quot;, &quot;version&quot;)}
+xml = export_dmn(policy, extended=True)
+assert compatibility(xml, **schema)[&quot;supported&quot;]
+copy = load_dmn(xml, extended=True, **schema)
+assert policy.diff(copy).prove_equivalent()
+</code></pre>
+<p>The extended profile adds literal lists, negated equality, bounded intervals, RULE ORDER and COLLECT with COUNT, SUM, MIN or MAX. Ordered collection uses RULE ORDER. Unordered collection without aggregation is rejected. Every published input must match a row. Check aggregate semantics, especially repeated values and the fallback, against the target runtime. A successful compatibility report covers this importer only. A table round trip can rename rows. Archive the original JSON.</p></section><section id="p9s3"><h2>Exchange multiple outputs</h2>
+<pre><code class="language-python">from decisionroom.dmn import export_context, load_context
+
+priority = policy.document
+for index, row in enumerate(priority[&quot;rules&quot;]):
+    row[&quot;then&quot;] = index
+bundle = export_context(route=policy, priority=Matrix(priority))
+columns = load_context(bundle, **schema)
+job = dict(urgent=True, repairs=0, cost=&quot;1.00&quot;, inspection=&quot;2026-01-01&quot;, asset=&quot;pump&quot;)
+assert {k: m.evaluate(job) for k, m in columns.items()} == {&quot;route&quot;: &quot;safety&quot;, &quot;priority&quot;: 0}
+</code></pre>
+<p>Use one to 32 named outputs with the same conditions, field schema and FIRST or UNIQUE policy. Each column becomes a separate table. This is a multiple-output grid. Arbitrary FEEL contexts are outside this profile. Linked decisions have their own example in Composition and interchange.</p></section><section id="p9s4"><h2>Command contracts</h2>
+<p>Run python -m decisionroom or the installed decisionroom command. Paths are UTF-8 JSON. Pass paths as separate arguments. Use a fresh output path when redirecting results.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Command arguments</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>init maintenance or init procurement</td>
+<td>Example policy on stdout</td>
+</tr>
+<tr>
+<td>check PATH</td>
+<td>Publish validation and reachability for one policy or all immediate JSON files in a directory</td>
+</tr>
+<tr>
+<td>inspect POLICY</td>
+<td>Complexity, issues and removable or subsumed rows</td>
+</tr>
+<tr>
+<td>test PATH</td>
+<td>Mutation report from generated tests. Inspect score and survivors separately</td>
+</tr>
+<tr>
+<td>explain POLICY FACTS</td>
+<td>Explanation, evidence and a sufficient subset for one complete object</td>
+</tr>
+<tr>
+<td>partial POLICY FACTS</td>
+<td>Possible results and influential fields for an incomplete object</td>
+</tr>
+<tr>
+<td>diff BEFORE AFTER</td>
+<td>Changed counts, grouped regions and witnesses. Differences alone exit successfully</td>
+</tr>
+<tr>
+<td>simplify POLICY</td>
+<td>Equivalent candidate with incremented version</td>
+</tr>
+<tr>
+<td>benchmark POLICY DATA</td>
+<td>Compiled batch duration in seconds with reference check. Use one object or an array</td>
+</tr>
+<tr>
+<td>export-tests POLICY</td>
+<td>Python source for pytest</td>
+</tr>
+<tr>
+<td>studio</td>
+<td>Starts the loopback editor</td>
+</tr>
+</tbody>
+</table></div>
+<p>Successful reports use exit zero. Input or policy errors return two with a diagnostic on stderr. Argument errors use argparse text. Run inspect on a failing check to find a witness. Generated tests embed the policy at export time. To check a replacement, keep historical expectations and pass them to verify_cases. In pytest, load the optional fixture with python -m pytest -p decisionroom.pytest_plugin and call checked_policy(document, cases) where cases holds pairs of facts and expected outcomes.</p></section><section id="p9s5"><h2>Upgrade checklist from M30</h2>
+<ol>
+<li>Keep the old wheel, policy JSON, receipts and a consistent SQLite backup. Test the new wheel in an isolated environment.</li>
+<li>Existing schedule-free registries can retain the activation path. Define a first schedule explicitly before using date-based resolution. No historical schedules are inferred.</li>
+<li>Keep default DMN exchange for existing consumers. Opt in to the extended profile per integration.</li>
+<li>Compare both engines on fixed fixtures, replay receipts and run the tutorial with assertions enabled. Run the CLI check on a directory containing policies only.</li>
+<li>Switch the application after review. To revert, restore the prior application and compatible database snapshot together. Preserve any newer audit records separately.</li>
+</ol></section></article><article id="page10"><div class="eyebrow">CHAPTER 10</div><section id="p10s0"><h1>Signature index</h1>
+<p>Generated from the Python 3.12 runtime with python -S signatures.py. Run with --check to detect drift. Factory results such as Outcome, Session and Compiled are shown for inspection. Create them through the documented methods. Private names and special operators are omitted. See API reference for input semantics and failure modes.</p></section><section id="p10s1"><h2>decisionroom</h2>
+<h3>Matrix</h3>
+<pre><code class="language-text">Matrix(document: dict) -&gt; None
+  .alternatives(facts, target, *, locked=(), costs=None, directions=None, count=3, limit=50000)
+  .analyze(limit=50000)
+  .batch(records)
+  .boundaries(facts)
+  .capabilities (property)
+  .check(limit=50000)
+  .comparator(candidate)
+  .compare(candidate, facts)
+  .compiled()
+  .decide(facts)
+  .diff(candidate, *, limit=50000)
+  .document (property)
+  .evaluate(facts)
+  .generate_tests(seed=None)
+  .impact(candidate, records)
+  .nearest(facts, target, *, locked=(), limit=50000)
+  .partial(facts, *, limit=50000)
+  .prepare(records)
+  .publish() -&gt; 'Matrix'
+  .questionnaire(known_facts, question_costs=None)
+  .replay(evidence)
+  .session(facts)
+  .verify_cases(cases)
+</code></pre>
+<h3>Outcome</h3>
+<pre><code class="language-text">Outcome(value: str | int | tuple, matches: tuple[str, ...], selected: tuple[str, ...], _receipt: str) -&gt; None
+  .evidence (property)
+  .explain()
+  .how_to(target, **options)
+  .irrelevant_facts (property)
+  .minimal_evidence (property)
+  .relevant_facts (property)
+  .replay()
+  .why()
+  .why_not(target)
+</code></pre>
+<h3>DecisionTable</h3>
+<pre><code class="language-text">DecisionTable()
+  .build(*, version: int = 1, domain: str | None = None, mode: str = 'first') -&gt; decisionroom.matrix.Matrix
+</code></pre>
+<h3>rule</h3>
+<pre><code class="language-text">rule(*tests: decisionroom.dsl.Test, then: str | int) -&gt; decisionroom.declarative.Clause
+</code></pre>
+<h3>otherwise</h3>
+<pre><code class="language-text">otherwise(value: str | int) -&gt; decisionroom.declarative.Clause
+</code></pre>
+<h3>Pipeline</h3>
+<pre><code class="language-text">Pipeline(**steps)
+  .decide(facts)
+  .diagram()
+</code></pre>
+<h3>Policy</h3>
+<pre><code class="language-text">Policy(*, domain: str, version: int, facts: type[F], routes: type[R], metric: str, flag: str, stop: int, cases: tuple[decisionroom.Case[R], ...]) -&gt; None
+  .decide(facts: F) -&gt; decisionroom.Decision[R]
+  .from_dict(values: dict) -&gt; decisionroom.Decision[R]
+  .replay(evidence: dict) -&gt; decisionroom.Decision[R]
+  .table (property)
+</code></pre>
+<h3>Case</h3>
+<pre><code class="language-text">Case(name: str, route: R, flag: bool | None = None, minimum: int = 0, until: int | None = None) -&gt; None
+</code></pre>
+<h3>Decision</h3>
+<pre><code class="language-text">Decision(route: R, rule: str, _json: str) -&gt; None
+  .evidence (property)
+  .explain() -&gt; str
+</code></pre></section><section id="p10s2"><h2>decisionroom.dsl</h2>
+<h3>Rules</h3>
+<pre><code class="language-text">Rules(domain: str, version: int, *columns: decisionroom.dsl.Column[typing.Any], mode: str = 'first')
+  .build() -&gt; decisionroom.matrix.Matrix
+  .for_model(model: type[typing.Any], *, version: int = 1, domain: str | None = None, mode: str = 'first') -&gt; Self
+  .include(library: 'Rules', *, prefix: str = '') -&gt; Self
+  .when(name: str, *tests: decisionroom.dsl.Test, then: str | int) -&gt; Self
+</code></pre>
+<h3>Bounds</h3>
+<pre><code class="language-text">Bounds(low: int | datetime.date | decimal.Decimal, high: int | datetime.date | decimal.Decimal, scale: int = 2) -&gt; None
+</code></pre>
+<h3>Column</h3>
+<pre><code class="language-text">Column(name: str, spec: dict[str, typing.Any]) -&gt; None
+  .is_(value: T) -&gt; decisionroom.dsl.Test
+  .is_not(value: T) -&gt; decisionroom.dsl.Test
+  .one_of(*values: T) -&gt; decisionroom.dsl.Test
+</code></pre>
+<h3>Ordered</h3>
+<pre><code class="language-text">Ordered(name: str, spec: dict[str, typing.Any]) -&gt; None
+  .is_(value: T) -&gt; decisionroom.dsl.Test
+  .is_not(value: T) -&gt; decisionroom.dsl.Test
+  .one_of(*values: T) -&gt; decisionroom.dsl.Test
+</code></pre>
+<h3>boolean</h3>
+<pre><code class="language-text">boolean(name: str) -&gt; decisionroom.dsl.Column[bool]
+</code></pre>
+<h3>integer</h3>
+<pre><code class="language-text">integer(name: str, low: int, high: int) -&gt; decisionroom.dsl.Ordered[int]
+</code></pre>
+<h3>money</h3>
+<pre><code class="language-text">money(name: str, low: decimal.Decimal, high: decimal.Decimal, scale: int = 2) -&gt; decisionroom.dsl.Ordered[decimal.Decimal]
+</code></pre>
+<h3>calendar</h3>
+<pre><code class="language-text">calendar(name: str, low: datetime.date, high: datetime.date) -&gt; decisionroom.dsl.Ordered[datetime.date]
+</code></pre>
+<h3>category</h3>
+<pre><code class="language-text">category(name: str, *choices: str) -&gt; decisionroom.dsl.Column[str]
+</code></pre>
+<h3>infer</h3>
+<pre><code class="language-text">infer(model: type[typing.Any]) -&gt; dict[str, decisionroom.dsl.Column[typing.Any]]
+</code></pre></section><section id="p10s3"><h2>decisionroom.analysis</h2>
+<h3>Partial</h3>
+<pre><code class="language-text">Partial(possible_outcomes: frozenset, required_facts: tuple[str, ...]) -&gt; None
+  .next_question (property)
+  .value (property)
+</code></pre>
+<h3>Difference</h3>
+<pre><code class="language-text">Difference(total: int, changed: int, regions: tuple, states: int) -&gt; None
+  .counterexamples (property)
+  .equivalent (property)
+  .new_conflicts (property)
+  .prove_equivalent()
+</code></pre></section><section id="p10s4"><h2>decisionroom.reason</h2>
+<h3>Analysis</h3>
+<pre><code class="language-text">Analysis(m, limit)
+  .conflict_cores (property)
+  .redundant_rules (property)
+  .review(candidate, *, limit=50000)
+  .simplify()
+</code></pre>
+<h3>Diagram</h3>
+<pre><code class="language-text">Diagram(table, limit=50000)
+  .evaluate(facts)
+  .regions(limit=10000)
+</code></pre>
+<h3>Session</h3>
+<pre><code class="language-text">Session(m, facts)
+  .decide()
+  .evaluate()
+  .patch(changes)
+  .update(**changes)
+</code></pre>
+<h3>minimum</h3>
+<pre><code class="language-text">minimum(m, facts, limit=4096)
+</code></pre></section><section id="p10s5"><h2>decisionroom.expressions</h2>
+<h3>Expressions</h3>
+<pre><code class="language-text">Expressions(*, functions=None, derived=None)
+  .decide(facts)
+  .evaluate(facts)
+  .when(name, *conditions, then)
+</code></pre>
+<h3>Expr</h3>
+<pre><code class="language-text">Expr(op: str, args: tuple) -&gt; None
+  .coalesce(x)
+  .contains(x)
+  .is_(x)
+  .is_not(x)
+</code></pre>
+<h3>Result</h3>
+<pre><code class="language-text">Result(rule: str, value: object, derived: collections.abc.Mapping) -&gt; None
+</code></pre>
+<h3>ref</h3>
+<pre><code class="language-text">ref(path)
+</code></pre>
+<h3>call</h3>
+<pre><code class="language-text">call(name, *args)
+</code></pre></section><section id="p10s6"><h2>decisionroom.registry</h2>
+<h3>Registry</h3>
+<pre><code class="language-text">Registry(path, *, reviewers, operators, quorum=1, clock=None)
+  .activate(domain, version, actor, reason, *, expected, rollback=False)
+  .approve(domain, version, actor, reason)
+  .check_approval(domain, version)
+  .close()
+  .current(domain)
+  .get(domain, version=None)
+  .history(domain)
+  .propose(candidate, baseline=None)
+  .resolve(domain, *, effective_on, known_at=None)
+  .retire(domain, version, actor, reason)
+  .schedule(domain, version, actor, reason, *, start, end=None, replace=False)
+  .simulate(domain, records, *, known_at=None)
+  .submit(matrix, actor, reason)
+</code></pre></section><section id="p10s7"><h2>decisionroom.release</h2>
+<h3>BusinessCalendar</h3>
+<pre><code class="language-text">BusinessCalendar(holidays: frozenset[datetime.date] = frozenset()) -&gt; None
+  .shift(start: datetime.date, days: int) -&gt; datetime.date
+</code></pre>
+<h3>Gate</h3>
+<pre><code class="language-text">Gate(metric: str, minimum: float) -&gt; None
+</code></pre>
+<h3>Release</h3>
+<pre><code class="language-text">Release(store: decisionroom.release.Store, candidate: decisionroom.matrix.Matrix, baseline=None)
+  .activate(actor, reason)
+  .canary(subject, facts, percent)
+  .require(*gates)
+  .shadow(records)
+  .submit(actor, reason, tests=())
+  .verify(tests=())
+</code></pre>
+<h3>no_new_conflicts</h3>
+<pre><code class="language-text">no_new_conflicts()
+</code></pre>
+<h3>coverage_at_least</h3>
+<pre><code class="language-text">coverage_at_least(fraction)
+</code></pre>
+<h3>mutation_score_at_least</h3>
+<pre><code class="language-text">mutation_score_at_least(fraction)
+</code></pre></section><section id="p10s8"><h2>decisionroom.dmn</h2>
+<h3>export_dmn</h3>
+<pre><code class="language-text">export_dmn(table, *, extended=False)
+</code></pre>
+<h3>load_dmn</h3>
+<pre><code class="language-text">load_dmn(text, *, fields, domain, version, extended=False)
+</code></pre>
+<h3>compatibility</h3>
+<pre><code class="language-text">compatibility(text, **schema)
+</code></pre>
+<h3>export_context</h3>
+<pre><code class="language-text">export_context(**outputs)
+</code></pre>
+<h3>load_context</h3>
+<pre><code class="language-text">load_context(text, **schema)
+</code></pre>
+<h3>export_pipeline</h3>
+<pre><code class="language-text">export_pipeline(pipeline)
+</code></pre>
+<h3>load_pipeline</h3>
+<pre><code class="language-text">load_pipeline(text, schemas)
+</code></pre></section><section id="p10s9"><h2>decisionroom.batch</h2>
+<h3>Snapshot</h3>
+<pre><code class="language-text">Snapshot(base, records)
+  .index(*fields)
+  .preview(new, *, incremental=True)
+</code></pre></section><section id="p10s10"><h2>decisionroom.execution</h2>
+<h3>Compiled</h3>
+<pre><code class="language-text">Compiled(table)
+  .batch(records, *, workers=1, chunk_size=4096, backend='auto')
+</code></pre></section><section id="p10s11"><h2>decisionroom.testing</h2>
+<h3>Suite</h3>
+<pre><code class="language-text">Suite(m, seed)
+  .coverage()
+  .export_pytest()
+  .mutations()
+  .strengthen()
+</code></pre></section><section id="p10s12"><h2>decisionroom.examples</h2>
+<h3>example</h3>
+<pre><code class="language-text">example(domain)
+</code></pre>
+<h3>cases</h3>
+<pre><code class="language-text">cases(domain)
+</code></pre></section></article></main>
+<script>
+const search=document.getElementById('search'),articles=[...document.querySelectorAll('article')];
+function filter(){const q=search.value.toLowerCase().trim();let total=0;for(const a of articles){
+ const parts=[...a.querySelectorAll('section')],all=!q||parts[0].textContent.toLowerCase().includes(q);
+ for(const s of parts){s.hidden=!all&&!s.textContent.toLowerCase().includes(q);if(!s.hidden)total++}
+ a.hidden=parts.every(s=>s.hidden);parts[0].hidden=false}
+ document.getElementById('status').textContent=q?total+' matching sections':'Offline edition · M40';
+ if(q)window.scrollTo(0,0)}
+search.oninput=filter;filter();
+document.querySelectorAll('a').forEach(a=>a.onclick=()=>{search.value='';filter()});
+document.querySelectorAll('pre').forEach(p=>{let b=document.createElement('button');b.textContent='Copy';b.onclick=async()=>{let code=p.querySelector('code');try{await navigator.clipboard.writeText(code.textContent);b.textContent='Copied'}catch{let r=document.createRange();r.selectNodeContents(code);let sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);b.textContent='Selected'}setTimeout(()=>b.textContent='Copy',1600)};p.append(b)});
+</script></html>

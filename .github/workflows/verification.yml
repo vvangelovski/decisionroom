@@ -1,0 +1,91 @@
+name: Verification
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standalone:
+    name: Standalone Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14", "3.15", "3.15t"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - run: python -S verify.py
+      - if: matrix.python == '3.15t'
+        run: python -S -c "import sys; assert not sys._is_gil_enabled()"
+
+  quality:
+    name: Ruff, types, tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check --output-format=github .
+      - run: ruff format --check .
+      - run: python -m mypy decisionroom
+      - run: python typing_checks.py
+      - run: python -m coverage run --branch --source=decisionroom -m pytest -q
+      - run: python -m coverage report --fail-under=98 --precision=2
+      - run: python -S scenarios.py
+      - run: python -S symbolic.py
+      - name: Check generated fixtures and documentation
+        run: |
+          python -S generate_cases.py
+          ruff format generated
+          python -S signatures.py --check
+          python make_guide.py
+          git diff --exit-code -- generated decisionroom-handbook.html
+
+  packaging:
+    name: Distribution and browser smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build playwright
+      - run: python -m build
+      - name: Verify installed wheel outside checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          source "$RUNNER_TEMP/clean/bin/activate"
+          python -m pip install --no-index --no-deps dist/*.whl
+          mkdir "$RUNNER_TEMP/smoke"
+          cp -r README.md docs test_*.py tutorial.py "$RUNNER_TEMP/smoke"
+          cd "$RUNNER_TEMP/smoke"
+          python -m unittest discover
+          python tutorial.py
+          decisionroom init maintenance > policy.json
+          decisionroom check policy.json
+      - run: python -m playwright install --with-deps chromium
+      - name: Exercise offline handbook and installed Studio
+        run: |
+          python handbook_test.py
+          (cd "$RUNNER_TEMP/smoke" && exec "$RUNNER_TEMP/clean/bin/decisionroom" studio) &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8813/ -o /dev/null
+          python browser_test.py
