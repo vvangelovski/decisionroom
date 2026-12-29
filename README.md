@@ -1,3 +1,5 @@
+<img src="decisionroom/icon.svg" width="80" height="80" alt="Decisionroom logo">
+
 # Decisionroom
 
 A standalone Python decision engine for typed rules, policy simulation and replayable explanations.

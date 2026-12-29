@@ -10,6 +10,7 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width": 1390, "height": 950})
     page.set_default_timeout(4000)
     page.goto("http://127.0.0.1:8813/")
+    assert page.locator("nav img").evaluate("img => img.naturalWidth") == 100
     page.wait_for_selector("#output b")
     page.get_by_label("urgent").select_option("false")
     page.get_by_label("asset").select_option("pump")

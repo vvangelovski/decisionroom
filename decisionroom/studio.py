@@ -52,6 +52,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.send(Path(__file__).with_name("studio.html").read_bytes(), "text/html")
+        elif self.path == "/icon.svg":
+            self.send(Path(__file__).with_name("icon.svg").read_bytes(), "image/svg+xml")
         elif self.path in ("/maintenance", "/procurement"):
             domain = self.path[1:]
             self.send({"draft": example(domain), "facts": list(cases(domain))[39]})

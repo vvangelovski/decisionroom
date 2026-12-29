@@ -10,6 +10,7 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(3500)
     page.goto(Path("decisionroom-handbook.html").resolve().as_uri())
+    assert page.locator("aside img").evaluate("img => img.naturalWidth") == 100
     assert page.locator("pre code.language-python").count() == 36
     assert page.locator("article").count() == 11
     page.get_by_label("Search").fill("nearest")

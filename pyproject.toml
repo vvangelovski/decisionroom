@@ -15,7 +15,7 @@ dependencies = []
 packages = ["decisionroom"]
 
 [tool.setuptools.package-data]
-decisionroom = ["studio.html","py.typed"]
+decisionroom = ["studio.html", "icon.svg", "py.typed"]
 
 [tool.setuptools.data-files]
 "share/doc/decisionroom" = ["decisionroom-handbook.html"]

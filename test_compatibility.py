@@ -103,6 +103,7 @@ class Compatibility(unittest.TestCase):
 
             try:
                 self.assertIn(b"Decisionroom", request("/", 200))
+                self.assertIn(b"<svg", request("/icon.svg", 200))
                 request("/", 403, host="invalid")
                 request("/other", 404)
                 payload = request("/maintenance", 200)
