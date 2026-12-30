@@ -50,6 +50,15 @@ def _same_result(actual: object, expected: object) -> bool:
     return actual == expected
 
 
+def _sum_scores(values: abc.Iterable[str | int]) -> int:
+    total = 0
+    for value in values:
+        if type(value) is not int:
+            raise ValueError("Use integer scores for numeric aggregation")
+        total += value
+    return total
+
+
 def dump(value: object) -> str:
     return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
 
@@ -477,7 +486,7 @@ class Matrix:
             case "count":
                 value = len(values)
             case "sum":
-                value = sum(int(v) for v in values)
+                value = _sum_scores(values)
             case "min":
                 value = min(values)
             case "max":
@@ -508,7 +517,7 @@ class Matrix:
             values.append(self._rows[bit.bit_length() - 1][2])
             mask -= bit
         if mode == "sum":
-            return sum(int(v) for v in values)
+            return _sum_scores(values)
         if mode == "min":
             return min(values)
         if mode == "max":
