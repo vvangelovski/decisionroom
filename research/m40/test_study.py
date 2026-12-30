@@ -1,10 +1,12 @@
 import json
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from typing import Any
 from unittest import TestCase
 
-from .adapter import Matrix, roundtrip, table
-from .oracle import CASES, Facts, Rows, hits, route
+from .adapter import Calendar, Matrix, Registry, dmn, reason, roundtrip, table
+from .oracle import CASES, Case, Facts, Rows, certificates, failed, hits, ranked, route
 
 
 def scan(rows: Rows, space: list[Facts]) -> list[str | None]:
@@ -102,7 +104,7 @@ class Study(TestCase):
         )
         incomplete = rows[:-1]
         bad = table(c, 1, incomplete, "unique")
-        groups = {"gap": [], "overlap": []}
+        groups: dict[str, list[Facts]] = {"gap": [], "overlap": []}
         for f in c.space():
             h = hits(incomplete, f)
             if len(h) == 1:
@@ -117,3 +119,171 @@ class Study(TestCase):
             self.assertIn(i["facts"], groups[i["kind"]])
             self.assertEqual(i["rules"], hits(incomplete, i["facts"]))
         print("invalid", digest([groups, issues]))
+
+    def test_advice(self) -> None:
+        c = CASES[0]
+        rows = c.rules(1)
+        m = table(c, 1, rows)
+        space = c.space()
+        evidence: list[object] = []
+        ties = 0
+        for f in space:
+            out = m.decide(f)
+            h = hits(rows, f)
+            self.assertEqual(
+                out.why(), f"Matched {', '.join(h)}. Applied {h[0]} → {route(rows, f)}"
+            )
+            sufficient = certificates(rows, space, f)
+            best = out.minimal_evidence
+            self.assertIn(best, sufficient)
+            self.assertEqual(len(best), len(sufficient[0]))
+            self.assertEqual(set(out.irrelevant_facts), set(f) - set(best))
+            for k in best:
+                self.assertNotIn({i: v for i, v in best.items() if i != k}, sufficient)
+            evidence.append([best, sufficient])
+            for target in [*c.routes.split(), "missing"]:
+                why = [
+                    {"rule": r[0], "failed": failed(r, f), "selected": r[0] == h[0]}
+                    for r in rows
+                    if r[2] == target
+                ]
+                self.assertEqual(out.why_not(target), why)
+                for locked in ((), (c.a,)):
+                    costs = {c.b: 2}
+                    gold = ranked(rows, space, f, target, locked, costs)
+                    ties += int(len({p[:2] for p in gold}) < len(gold))
+                    suggestions = out.how_to(target, locked=locked, costs=costs, count=3)
+                    actual = [
+                        (s["cost"], s["count"], tuple(s["facts"][k] for k in sorted(f)))
+                        for s in suggestions
+                    ]
+                    self.assertEqual(actual, gold[:3])
+                    for s in suggestions:
+                        self.assertEqual(
+                            s["changed"],
+                            {k: [x, s["facts"][k]] for k, x in f.items() if x != s["facts"][k]},
+                        )
+                    evidence.append([why, actual])
+        self.assertGreater(ties, 0)
+        self.assertNotEqual(
+            ranked(rows, space, space[2], "inspect", (), {}),
+            ranked(rows, space, space[2], "inspect", (), {c.b: 2}),
+        )
+        self.assertEqual(m.questionnaire({}, {c.a: 5})[-1], c.a)
+        print("advice", ties, digest(evidence))
+
+    def test_limits(self) -> None:
+        c = CASES[0]
+        m = table(c, 1, c.rules(1))
+        n = table(c, 2, c.rules(2))
+        f = c.space()[0]
+        operations: tuple[Callable[[], object], ...] = (
+            lambda: m.diff(n, limit=1),
+            lambda: m.partial({}, limit=1),
+            lambda: reason.Diagram(m, 1),
+            lambda: reason.minimum(m, f, 1),
+            lambda: m.alternatives(f, "inspect", limit=1),
+        )
+        for operation in operations:
+            with self.assertRaisesRegex(ValueError, "budget exceeded"):
+                operation()
+
+    def test_history(self) -> None:
+        now = datetime(2024, 3, 5, tzinfo=UTC)
+        db = Registry(":memory:", reviewers=["r"], operators=["o"], clock=lambda: now)
+        self.addCleanup(db.close)
+        c = CASES[0]
+        d = c.domain
+        leap = date(2024, 2, 29)
+        day = timedelta(days=1)
+        for v in (1, 2):
+            db.submit(table(c, v, c.rules(v)), "a", "proposal")
+            db.approve(d, v, "r", "approved")
+        db.schedule(d, 1, "o", "prior", start=leap - day, end=leap + 2 * day)
+        before = now
+        now += day
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            db.schedule(d, 2, "o", "collision", start=leap)
+        db.schedule(d, 2, "o", "correction", start=leap, end=leap + day, replace=True)
+        records = [(leap + i * day, c.space()[4]) for i in (-1, 0, 1)]
+        trace = []
+        for cutoff, gold in ((before, ["run"] * 3), (now, ["run", "inspect", "run"])):
+            results = db.simulate(d, records, known_at=cutoff)
+            self.assertEqual([x.value for x in results], gold)
+            self.assertEqual([x.replay().value for x in results], gold)
+            trace.append(gold)
+        self.assertNotEqual(trace[1], ["run", "inspect", "inspect"])
+        self.assertNotEqual(trace[0], trace[1])
+        for offset in (-2, 2):
+            with self.assertRaises(LookupError):
+                db.resolve(d, effective_on=leap + offset * day)
+        holiday = leap + day
+        cal = Calendar(frozenset([holiday]))
+        monday = date(2024, 3, 4)
+        self.assertEqual(cal.shift(leap, 1), monday)
+        self.assertEqual(cal.shift(monday, -1), leap)
+        self.assertNotEqual(Calendar(frozenset()).shift(leap, 1), monday)
+        print("history", digest(trace))
+
+    def test_dmn(self) -> None:
+        c = CASES[0]
+        rows: Rows = (
+            ("on", ((c.a, "==", True),), "hold"),
+            ("off", ((c.a, "==", False),), "go"),
+        )
+        m = table(c, 1, rows, "unique")
+        restored = roundtrip(m)
+        self.assertEqual(restored.document["mode"], "unique")
+        self.assertNotEqual(restored.document["rules"][0]["name"], "on")
+        self.assertEqual([restored.evaluate(f) for f in c.space()], scan(rows, c.space()))
+        with self.assertRaisesRegex(ValueError, "FIRST and UNIQUE"):
+            dmn.export_dmn(table(c, 1, rows, "collect"))
+        with self.assertRaisesRegex(ValueError, "Unsupported unary"):
+            dmn.export_dmn(table(c, 1, (("on", rows[0][1] * 2, "hold"), rows[1])))
+        with self.assertRaisesRegex(ValueError, "Unsupported hit policy"):
+            dmn.load_dmn(
+                dmn.export_dmn(m).replace('hitPolicy="UNIQUE"', 'hitPolicy="ANY"'),
+                fields=m.document["fields"],
+                domain=c.domain,
+                version=1,
+            )
+
+    def test_challenges(self) -> None:
+        c = CASES[0]
+        f = c.space()[-1]
+        for joint in (True, False):
+            tests = c.rules(1)[1][1]
+            rows: Rows = (
+                ("a", ((c.a, "==", True),), "yes"),
+                ("b", tests if joint else tests[:1], "yes"),
+                ("fallback", (), "no"),
+            )
+            m = table(c, 1, rows)
+            shortest = m.decide(f).minimal_evidence
+            options = certificates(rows, c.space(), f)
+            singletons = [x for x in options if len(x) == 1]
+            self.assertIn(shortest, singletons)
+            greedy = f.copy()
+            for k in f:
+                trial = {i: x for i, x in greedy.items() if i != k}
+                if trial in options:
+                    greedy = trial
+            if joint:
+                self.assertEqual(singletons, [{c.a: True}])
+                self.assertEqual(greedy, {c.b: True, c.q: 2})
+            else:
+                self.assertCountEqual(singletons, [{c.a: True}, {c.b: True}])
+                omitted = ({c.a, c.b} - set(shortest)).pop()
+                self.assertIn(omitted, m.decide(f).irrelevant_facts)
+                self.assertIn({omitted: True}, options)
+        renamed = Case(c.domain, "z", "a", "m", c.routes, c.pattern, c.keys)
+        mapped = [table(renamed, v, renamed.rules(v)) for v in (1, 2)]
+        self.assertEqual(mapped[0].diff(mapped[1]).changed, 1)
+        for v, model in enumerate(mapped, 1):
+            points = renamed.space()
+            expected = scan(c.rules(v), c.space())
+            diagram = model.analyze().diagram
+            self.assertEqual([diagram.evaluate(x) for x in points], expected)
+            self.assertEqual([model.evaluate(x) for x in points], expected)
+            crossed = [model.evaluate(x | {"a": x["z"], "z": x["a"]}) for x in points]
+            self.assertNotEqual(crossed, expected)

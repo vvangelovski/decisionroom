@@ -8,3 +8,7 @@ Frozen before experiments on 2d60e7a. Run from repository root with /runstate/ho
 4. In-memory history should select latest known covering event on half-open dates. Hand calendar spans leap day, a holiday and weekend. Reject unauthorized overlap without replacement and distinguish retroactive correction from future knowledge leakage. Challenge with inclusive end and holiday omission. Audit default DMN acceptance and deliberate unsupported inputs. External comparison plans only.
 
 No claims for arbitrary expressions, unbounded domains, performance or production safety. Each control must distinguish its mutant on an actual input. Hash agreement checks replay only.
+
+## Additional challenges before replay
+
+On all-true flags and quantity 2, test A OR (B AND Q≥2). Deleting A first leaves two necessary facts though A alone suffices. For A OR B both singletons should suffice, so omission from a chosen minimum does not imply global irrelevance. Reverse canonical axes by renaming maintenance inputs, compare all 12 points and changed cardinality. A deliberately crossed binding should fail. Explicitly distinguish a one-day expiry mutant from the effective history. Test that XML identity is weaker than value parity using a non-generated rule name.
