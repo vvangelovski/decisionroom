@@ -1,0 +1,17 @@
+Route quality via Overdue given inspection=2025-12-31, repairs=1.
+Target 'safety'.
+Cost 1, 1 edits: [withheld].
+Cost 1, 1 edits: repairs=2.
+
+Route director via Exposure given bids=1, supplier=new.
+Target 'director'.
+Cost 0, 0 edits: already satisfied.
+Cost 1, 1 edits: high=True.
+
+Route 0 via else given x=0, y=0.
+Target 1.
+Blocked by constraints: x=locked, y=locked.
+
+Route 0 via else given x=0, y=0.
+Target True.
+No such typed outcome in this domain.
