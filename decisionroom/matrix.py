@@ -548,10 +548,15 @@ class Matrix:
         return Outcome(value, hits, chosen, receipt)
 
     def replay(self, evidence):
-        result = self.decide(evidence["facts"])
         require(
-            result._receipt == dump(evidence), "Receipt differs from pinned policy or result"
+            isinstance(evidence, dict) and "facts" in evidence, "Expected receipt with facts"
         )
+        try:
+            result = self.decide(evidence["facts"])
+            received = dump(evidence)
+        except (TypeError, KeyError) as exc:
+            raise ValueError("Invalid receipt content") from exc
+        require(result._receipt == received, "Receipt differs from pinned policy or result")
         return result
 
     def partial(self, facts, *, limit=50000):

@@ -56,3 +56,15 @@ class Results(TestCase):
         self.assertEqual(out.why_not(False), [])
         self.assertIsNone(m.nearest(self.facts, False))
         self.assertEqual(out.how_to(False), [])
+
+    def test_replay(self) -> None:
+        m = policy()
+        original = m.decide(self.facts)
+        receipt = original.evidence
+        self.assertEqual(m.replay(receipt), original)
+        for key in ("facts", "value", "policy"):
+            with self.assertRaises(ValueError):
+                m.replay({k: v for k, v in receipt.items() if k != key})
+        for change in ({"value": True}, {"facts": None}, {"value": object()}):
+            with self.assertRaises(ValueError):
+                m.replay(receipt | change)

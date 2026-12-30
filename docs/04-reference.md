@@ -90,3 +90,5 @@ The schema permits at most 64 fields and 256 rows. The default symbolic state li
 Use the exact built-in result type returned by evaluate. Matrix.verify_cases, release business expectations, nearest, alternatives and the corresponding Outcome helpers distinguish integer 1 from True and 1.0. Collect requires a tuple with matching element types and order. The why_not method compares the requested target with each individual rule result.
 
 When upgrading, convert stored expectations to the policy's declared result type after checking their meaning. For example, use the integer 1 for a score of one. A mismatched expectation is a case failure. A target of the wrong type has no matching destination.
+
+For Matrix.replay, retain the full JSON receipt dictionary including facts. Missing facts and non-serializable content now raise ValueError. Callers handling malformed receipts should catch ValueError even if they previously caught KeyError or TypeError.
