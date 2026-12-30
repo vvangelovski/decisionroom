@@ -52,3 +52,9 @@ def synthetic() -> Matrix:
         ],
     }
     return Matrix(doc).publish()
+
+
+def limited_evidence(m: Matrix, facts: dict[str, object]) -> Record:
+    from decisionroom.reason import minimum
+
+    return minimum(m, facts, 1)
