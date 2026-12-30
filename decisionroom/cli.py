@@ -10,11 +10,17 @@ from .examples import example
 from .matrix import Matrix, require
 
 
-def read(path):
+def read(path: str | Path) -> object:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def main(args=None):
+def _document(data: object) -> dict[str, object]:
+    if not isinstance(data, dict):
+        raise ValueError("Expected JSON object")
+    return data
+
+
+def main(args: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="decisionroom")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("studio")
@@ -37,6 +43,7 @@ def main(args=None):
             p.add_argument("input")
     opts = parser.parse_args(args)
     action = opts.action
+    result: dict[str, object]
     try:
         if action == "studio":
             from .studio import serve
@@ -52,14 +59,14 @@ def main(args=None):
                 require(files, "No JSON policies")
                 result = {}
                 for file in files:
-                    m = Matrix(read(file)).publish()
+                    m = Matrix(_document(read(file))).publish()
                     result[str(file)] = (
                         m.check()
                         if action == "check"
                         else m.generate_tests().strengthen().mutations()
                     )
             else:
-                m = Matrix(read(path))
+                m = Matrix(_document(read(path)))
                 if action == "inspect":
                     info = m.analyze()
                     result = {
@@ -76,7 +83,7 @@ def main(args=None):
                 else:
                     data = read(opts.input)
                     if action == "diff":
-                        d = m.diff(Matrix(data))
+                        d = m.diff(Matrix(_document(data)))
                         result = {
                             "total": d.total,
                             "changed": d.changed,
@@ -84,7 +91,7 @@ def main(args=None):
                             "equivalent": d.equivalent,
                         }
                     elif action == "partial":
-                        partial = m.partial(data)
+                        partial = m.partial(_document(data))
                         result = {
                             "outcomes": sorted(partial.possible_outcomes, key=repr),
                             "required": partial.required_facts,

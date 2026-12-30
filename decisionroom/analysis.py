@@ -5,16 +5,24 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from math import prod
+from typing import TYPE_CHECKING
 
 from .compat import MISSING
 from .matrix import Matrix, PathCost, Record, Result, _same_result, require
+
+if TYPE_CHECKING:
+    type _Outcomes = frozenset[Result]
+    type _Regions = tuple[Record, ...]
+else:
+    _Outcomes = frozenset
+    _Regions = tuple
 
 type Counts = dict[tuple[int, int], tuple[int, tuple[int, ...]]]
 
 
 @dataclass(frozen=True)
 class Partial:
-    possible_outcomes: frozenset
+    possible_outcomes: _Outcomes
     required_facts: tuple[str, ...]
 
     @property
@@ -96,7 +104,7 @@ def outcome(m: Matrix, mask: int) -> tuple[str, Result | None]:
 class Difference:
     total: int
     changed: int
-    regions: tuple
+    regions: _Regions
     states: int
 
     @property

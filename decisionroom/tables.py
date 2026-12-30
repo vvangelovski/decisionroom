@@ -1,7 +1,17 @@
 """D1: exact coverage analysis over a bounded integer × boolean domain."""
 
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from itertools import product
+from typing import TypedDict
+
+
+class Receipt(TypedDict):
+    format: int
+    table: dict[str, object]
+    facts: dict[str, object]
+    rule: str
+    route: str
 
 
 @dataclass(frozen=True)
@@ -12,7 +22,7 @@ class Rule:
     flag: bool | None
     route: str
 
-    def matches(self, n, b):
+    def matches(self, n: int, b: bool) -> bool:
         return self.lo <= n < self.hi and (self.flag is None or self.flag is b)
 
 
@@ -25,7 +35,7 @@ class Table:
     stop: int
     rules: tuple[Rule, ...]
 
-    def validate(self, facts):
+    def validate(self, facts: object) -> tuple[int, bool]:
         if type(facts) is not dict or set(facts) != {self.metric, self.flag}:
             raise ValueError("Wrong fields")
         n, b = facts[self.metric], facts[self.flag]
@@ -33,7 +43,7 @@ class Table:
             raise ValueError("Invalid fact")
         return n, b
 
-    def check(self):
+    def check(self) -> Iterator[dict[str, object]]:
         if (
             type(self.stop) is not int
             or self.stop <= 0
@@ -68,7 +78,7 @@ class Table:
                 "rules": [r.name for r in hits],
             }
 
-    def evaluate(self, facts):
+    def evaluate(self, facts: object) -> Rule:
         n, b = self.validate(facts)
         hits = [r for r in self.rules if r.matches(n, b)]
         if len(hits) != 1:
@@ -76,14 +86,14 @@ class Table:
         return hits[0]
 
 
-def publish(t):
+def publish(t: Table) -> Table:
     issues = list(t.check())
     if issues:
         raise ValueError(issues)
     return t
 
 
-def receipt(t, facts):
+def receipt(t: Table, facts: dict[str, object]) -> Receipt:
     match = t.evaluate(facts)
     return {
         "format": 1,
@@ -94,11 +104,15 @@ def receipt(t, facts):
     }
 
 
-def verify(d):
+def verify(d: dict[str, object]) -> bool:
     try:
-        raw = dict(d["table"])
+        table = d["table"]
+        facts = d["facts"]
+        if not isinstance(table, dict) or not isinstance(facts, dict):
+            return False
+        raw = dict(table)
         raw["rules"] = tuple(Rule(**r) for r in raw["rules"])
         t = publish(Table(**raw))
-        return type(d["format"]) is int and d == receipt(t, d["facts"])
+        return type(d["format"]) is int and d == receipt(t, facts)
     except (ValueError, TypeError, KeyError, AttributeError):
         return False

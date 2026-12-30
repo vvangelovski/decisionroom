@@ -12,13 +12,23 @@ from operator import eq, ge, gt, le, lt, ne
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from . import analysis, reason, testing
+    from . import analysis, batch, execution, reason, testing
+
+    type _Snapshot = batch.Snapshot
+    type _Compiled = execution.Compiled
+    type _Document = Record
+    type _Collected = tuple[str | int, ...]
 
     type _Partial = analysis.Partial
     type _Difference = analysis.Difference
     type _Analysis = reason.Analysis
     type _Session = reason.Session
     type _Suite = testing.Suite
+
+else:
+    # Preserve the original runtime annotations in the published signature index.
+    _Document = dict
+    _Collected = tuple
 
 type Result = str | int | tuple[str | int, ...]
 type Record = dict[str, Any]
@@ -164,7 +174,7 @@ class Field:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    value: str | int | tuple
+    value: str | int | _Collected
     matches: tuple[str, ...]
     selected: tuple[str, ...]
     _receipt: str
@@ -222,7 +232,7 @@ class Outcome:
 class Matrix:
     """All tests in one row are conjunctive. Rows are evaluated in document order."""
 
-    def __init__(self, document: dict) -> None:
+    def __init__(self, document: _Document) -> None:
         self._json = dump(document)
         doc = json.loads(self._json)
         require(
@@ -461,7 +471,7 @@ class Matrix:
     def batch(self, records):  # type: (abc.Iterable[object]) -> abc.Iterator[Result]
         return map(self.evaluate, records)
 
-    def prepare(self, records):
+    def prepare(self, records):  # type: (abc.Iterable[object]) -> _Snapshot
         from .batch import Snapshot
 
         return Snapshot(self, records)
@@ -626,7 +636,7 @@ class Matrix:
 
         return Suite(self, seed)
 
-    def compiled(self):
+    def compiled(self):  # type: () -> _Compiled
         from .execution import Compiled
 
         return Compiled(self)
