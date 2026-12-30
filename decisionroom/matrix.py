@@ -8,12 +8,13 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from math import prod
 from operator import eq, ge, gt, le, lt, ne
+from typing import Any
 
 OPS = {"==": eq, "!=": ne, ">": gt, ">=": ge, "<": lt, "<=": le, "in": lambda x, y: x in y}
 MODES = ("unique", "first", "collect", "sum", "min", "max", "count")
 
 
-def require(ok, message):
+def require(ok: object, message: str) -> None:
     if not ok:
         raise ValueError(message)
 
@@ -275,8 +276,8 @@ class Matrix:
     def document(self):
         return json.loads(self._json)
 
-    def _encode(self, facts):
-        if type(facts) is not dict and is_dataclass(facts):
+    def _encode(self, facts: Any) -> dict[str, int]:
+        if type(facts) is not dict and is_dataclass(facts) and not isinstance(facts, type):
             facts = asdict(facts)
         require(
             isinstance(facts, Mapping) and facts.keys() == self._fields.keys(),
@@ -290,7 +291,7 @@ class Matrix:
                 raise ValueError(f"{k} · {e}") from e
         return numbers
 
-    def _wire(self, x):
+    def _wire(self, x: Mapping[str, int]) -> dict[str, Any]:
         return {k: f.wire(x[k]) for k, f in self._fields.items()}
 
     def _hits(self, x):
