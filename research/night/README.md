@@ -6,3 +6,11 @@ Protocol frozen before runs. Research only. Independent integer model, contiguou
 2. On x in 0..3, y,z in 0..1, accept iff x≥3 or y=z=1. From zero, fewest fields gives (3,0,0), least distance (0,1,1). Enumerate every destination with locks and no solution. Generate adjacent outcome transitions on every slice, contrast seed probes with complete coverage. A strict threshold mutant must lose the x=3 singleton route. Reject a truncated search as inconclusive.
 3. For risk x≥2 lowered to x≥1 on 0..2, block iff risk and no exemption. Compare directed dependencies, local and downstream impacts and minimum policy edits for the specified exception at (1,0). Pointwise expectation is two risk changes and just one final change. Compare old and corrected knowledge over three effective dates with a one-day overlay. Catch a leaked correction and ignored exemption.
 4. Red team a one-point policy returning integer 1. Under a type-sensitive expectation True differs from 1. Test verify_cases, release verification, nearest and alternatives with exact and wrong controls. Separate this proposed type contract from documented requirements. Replay a receipt missing facts against docs/04-reference.md (ValueError on content mismatch). No changes to engine or older evidence.
+
+## Derived summaries and dependency challenge
+
+Generate text directly from pointwise differences. Verify the exact block witness. On a full rectangular integer space an axis influences an output iff some adjacent edge on it changes output (walk between any two differing values). Expect x alone upstream, x and exemption downstream, and exemption alone after lowering the threshold to zero. Contrast with references still present in the rule. For condition cores and deletion searches also check explicit shape limits. Extend the single-point probe to false versus zero to test symmetry.
+
+## Seed blind spot and tied threshold edits
+
+On a 3×3 square with seed (0,0), expect x≥1 AND y≥1 to agree on seed-axis samples and the first positive witness with the incorrect x=1 AND y=1. Exhaustion should distinguish (1,2), (2,1), (2,2). For x≥2 OR y≥2, request acceptance at (1,1). Lowering either threshold to one costs one edit and admits exactly one additional point beyond the request. Both solutions must survive ranking. One wrong expectation about tied spill or seed coverage should fail this check.

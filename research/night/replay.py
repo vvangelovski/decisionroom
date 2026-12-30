@@ -34,6 +34,9 @@ def probes() -> None:
         print("alternatives count", len(m.alternatives(f, True)))
     finally:
         db.close()
+    zero = matrix((Row("only", (), 0),), (1,))
+    check.assertEqual(len(zero.verify_cases([(f, 1)])), 1)
+    print("Integer 0 versus False failures", zero.verify_cases([(f, False)]))
     receipt = m.decide(f).evidence
     check.assertEqual(m.replay(receipt).value, 1)
     with check.assertRaises(ValueError):
@@ -49,10 +52,10 @@ def probes() -> None:
 
 def main() -> None:
     names = sorted(n for n in dir(PolicyStudy) if n.startswith("test_"))
-    TestCase().assertEqual(len(names), 5)
+    TestCase().assertEqual(len(names), 6)
     for name in names:
         PolicyStudy(name).debug()
-    print("Five finite studies complete. Separate open probes follow.")
+    print("Six finite studies complete. Separate open probes follow.")
     probes()
 
 

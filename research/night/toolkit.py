@@ -196,3 +196,22 @@ def retune(
         if score == best:
             wins.append((candidate, spill))
     return wins
+
+
+def dependencies(space: Space, out: Values) -> dict[int, tuple[Point, Point]]:
+    """One distinguishing adjacent pair per influential axis."""
+    witnesses: dict[int, tuple[Point, Point]] = {}
+    for axis, p, q in boundaries(space, out):
+        witnesses.setdefault(axis, (p, q))
+    return witnesses
+
+
+def summary(
+    label: str, names: tuple[str, ...], space: Space, before: Values, after: Values
+) -> str:
+    changes = delta(space, before, after)
+    lines = [f"{label} changed on {len(changes)} of {len(space)} inputs."]
+    for p, a, b in changes:
+        where = ", ".join(f"{key}={value}" for key, value in zip(names, p, strict=True))
+        lines.append(f"  {where}  {a} → {b}")
+    return "\n".join(lines)

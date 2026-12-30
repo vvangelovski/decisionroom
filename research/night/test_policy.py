@@ -11,12 +11,14 @@ from .toolkit import (
     boundaries,
     contradictions,
     delta,
+    dependencies,
     domain,
     edits,
     minimum,
     overlaps,
     redundant,
     retune,
+    summary,
     values,
 )
 
@@ -60,6 +62,10 @@ class PolicyStudy(TestCase):
 
     def test_conditions(self) -> None:
         space = domain(3)
+        with self.assertRaises(Exhausted):
+            contradictions(((0, "==", 1),) * 9, space)
+        with self.assertRaises(Exhausted):
+            minimum((default,) * 9, space)
         term = (0, ">=", 1)
         repeated = (Row("guard", (term, term), 1), default)
         self.assertEqual(redundant(repeated, space), [("guard", 0), ("guard", 1)])
@@ -175,9 +181,15 @@ class PolicyStudy(TestCase):
         self.assertNotEqual(results[1], new_values)
         with self.assertRaisesRegex(ValueError, "Forward"):
             Pipeline(decision=review, r=stages[0])
-        print(
-            "Threshold 2 → 1. Risk rises at (1,0) and (1,1). Only (1,0) newly blocked. Threshold 0 also blocks (0,0)."
-        )
+        self.assertEqual(set(dependencies(space, new_values)), {0})
+        self.assertEqual(set(dependencies(space, results[1])), {0, 1})
+        forced = tuple(block(p, r) for p, r in zip(space, values(risk(0), space), strict=True))
+        self.assertEqual(set(dependencies(space, forced)), {1})
+        names = ("x", "exempt")
+        report = summary("Block", names, space, *results)
+        self.assertEqual(report, "Block changed on 1 of 6 inputs.\n  x=1, exempt=0  0 → 1")
+        print(summary("Risk", names, space, old_values, new_values))
+        print(report)
 
     def test_history(self) -> None:
         now = datetime(2026, 1, 5, tzinfo=UTC)
@@ -203,4 +215,47 @@ class PolicyStudy(TestCase):
         self.assertEqual(new, [0, 0, 1, 0, 1, 1, 0, 0, 1])
         self.assertEqual([i for i in range(9) if old[i] != new[i]], [4])
         self.assertNotEqual(old, new)
-        print("Jan 6 knowledge changes Jan 2 only at x=1. Risk 0 → 1.")
+        print(
+            summary(
+                "Jan 6 correction",
+                ("January day", "x"),
+                tuple((d.day, f["x"]) for d, f in records),
+                tuple(old),
+                tuple(new),
+            )
+        )
+
+    def test_blind_spot(self) -> None:
+        space = domain(3, 3)
+
+        def quadrant(xop: str, yop: str) -> Policy:
+            return (Row("both", ((0, xop, 1), (1, yop, 1)), 1), default)
+
+        rows = quadrant(">=", ">=")
+        gold = (0, 0, 0, 0, 1, 1, 0, 1, 1)
+        self.assertEqual(values(rows, space), gold)
+        m = matrix(rows, (3, 3), "xy")
+        cases = m.generate_tests().cases
+        self.assertTrue(cases)
+        for f, v in cases:
+            self.assertEqual(v, gold[3 * f["x"] + f["y"]])
+        for mutant, lost in (
+            (quadrant("==", "=="), [(1, 2), (2, 1), (2, 2)]),
+            (quadrant(">=", "=="), [(1, 2), (2, 2)]),
+        ):
+            model = matrix(mutant, (3, 3), "xy")
+            self.assertEqual(model.verify_cases(cases), [])
+            self.assertEqual([p for p, _, _ in delta(space, gold, values(mutant, space))], lost)
+            self.assertEqual(m.diff(model).changed, len(lost))
+            self.assertEqual(model.evaluate({"x": 1, "y": 2}), 0)
+
+        def either(x: int, y: int) -> Policy:
+            return (risk(x)[0], Row("other", ((1, ">=", y),), 1), default)
+
+        choices = retune(either(2, 2), space, (1, 1), 1, lambda p, v: v)
+        self.assertCountEqual(choices, [(either(1, 2), ((1, 0),)), (either(2, 1), ((0, 1),))])
+        print(
+            "Seed suite",
+            len(cases),
+            "cases. y == 1 mutant survives but fails at (1,2). Two tied one-edit policies.",
+        )
