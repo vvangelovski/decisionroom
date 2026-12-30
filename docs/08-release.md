@@ -131,3 +131,33 @@ business = [({"x": x, "y": 2}, 1) for x in (1, 2)]
 assert not base.verify_cases(business)
 assert len(edited.verify_cases(business)) == 2
 ```
+
+## Audit additional single edits
+
+The default Suite methods, CLI and release gates retain their original operators, labels and scores. For a broader review, run the opt-in extended-v1 audit against the cases you actually plan to keep. Continuing the example above:
+
+```python
+from decisionroom.testing import audit_mutations, extended_mutants
+
+before = audit_mutations(suite, strengthen=True)
+assert before["generated"] == before["denominator"] == 21
+assert before["score"] == 19 / 21
+assert {s["mutation"] for s in before["survived"]} == {
+    "operator 0.0 ==", "operator 0.1 =="
+}
+assert audit_mutations(suite)["score"] == 1.0
+assert edited.verify_cases(suite.cases)
+```
+
+With strengthen=True the returned report describes the original cases. After a successful audit the suite also contains a distinguishing case for each survivor, deduplicated by facts and expected result. The answers come from the original table. Keep independently checked business expectations alongside them. To gate on existing tests, score before strengthening and treat a missing score or an exhausted audit as inconclusive.
+
+extended_mutants(policy) yields labelled edits in row order. Indices start at zero. Each edit starts from the original document.
+
+- Delete each row if at least one remains. Remove each individual predicate.
+- Replace a scalar comparison with each other legal comparison among ==, !=, <, <=, > and >=. Boolean and category fields allow only == and !=. Invert Boolean literals, including each Boolean list as a whole. For membership lists with multiple entries, also delete one entry at a time.
+- Move each ordered scalar literal one legal unit up and down within the domain. Units are integers, days or the smallest declared decimal increment.
+- Increment an integer output or append ! to a string. The label is default for unconditional rows and output otherwise. Swap adjacent rows to challenge precedence and collection order.
+
+The unit of counting is a labelled edit. Distinct edits can have the same behavior. A wrong value, gap or UNIQUE overlap on a valid case kills an edit. For remaining edits diff either proves outcome equivalence over the declared domain or supplies a survivor witness. Generated equals killed plus survived plus equivalent. The denominator is killed plus survived. Score is killed divided by that denominator, or None when it is zero.
+
+By default the audit permits 256 edits and 50,000 symbolic states per required comparison. Set positive integer limit and state_limit explicitly to change those bounds. A budget failure raises ValueError without adding cases or returning a partial score. These limits do not bound case count or total execution time. The iterator can yield a prefix before raising. Invalid original cases are rejected. This profile does not exhaust arbitrary replacements, combined edits or all possible reorderings.
