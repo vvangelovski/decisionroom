@@ -18,6 +18,17 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def _same_result(actual: object, expected: object) -> bool:
+    """Compare scalar outputs and ordered collect results without numeric coercion."""
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(actual, tuple) and isinstance(expected, tuple):
+        return len(actual) == len(expected) and all(
+            _same_result(a, b) for a, b in zip(actual, expected, strict=True)
+        )
+    return actual == expected
+
+
 def dump(value):
     return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
 
@@ -149,7 +160,7 @@ class Outcome:
                 "selected": name in self.selected,
             }
             for name, tests, v in m._rows
-            if v == target
+            if _same_result(v, target)
         ]
 
     def how_to(self, target, **options):
@@ -364,7 +375,7 @@ class Matrix:
                 for mask, p in states.items()
                 if mask
                 and (self._mode != "unique" or mask.bit_count() == 1)
-                and self._value(mask) == target
+                and _same_result(self._value(mask), target)
             ),
             default=None,
         )
@@ -403,7 +414,7 @@ class Matrix:
             except ValueError as e:
                 failures.append({"index": i, "error": str(e)})
                 continue
-            if actual != want:
+            if not _same_result(actual, want):
                 failures.append({"index": i, "expected": want, "actual": actual})
         return failures
 

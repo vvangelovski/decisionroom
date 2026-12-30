@@ -6,7 +6,7 @@ from functools import cache
 from math import prod
 
 from .compat import MISSING
-from .matrix import require
+from .matrix import _same_result, require
 
 
 @dataclass(frozen=True)
@@ -214,7 +214,10 @@ def alternatives(m, facts, target, locked, costs, directions, count, limit):
     results = []
     before = m._wire(old)
     winners = sorted(
-        p for mask, paths in states.items() if outcome(m, mask) == ("ok", target) for p in paths
+        p
+        for mask, paths in states.items()
+        if _same_result(outcome(m, mask), ("ok", target))
+        for p in paths
     )
     for cost, num, path in winners[:count]:
         x = m._wire(dict(zip(old, path, strict=True)))
