@@ -14,3 +14,62 @@ Generate text directly from pointwise differences. Verify the exact block witnes
 ## Seed blind spot and tied threshold edits
 
 On a 3×3 square with seed (0,0), expect x≥1 AND y≥1 to agree on seed-axis samples and the first positive witness with the incorrect x=1 AND y=1. Exhaustion should distinguish (1,2), (2,1), (2,2). For x≥2 OR y≥2, request acceptance at (1,1). Lowering either threshold to one costs one edit and admits exactly one additional point beyond the request. Both solutions must survive ranking. One wrong expectation about tied spill or seed coverage should fail this check.
+
+## Runnable review
+
+Base 2821796, research/overnight-1230. Run from repository root with Python 3.13 in the existing offline environment. The two comparisons below use separate interpreters. Check each exit code. The last part of the output records open observations. A successful process does not certify those observations as correct behavior.
+
+```sh
+set -e
+export PATH=/runstate/home/tools/bin:$PATH RUFF_NUM_THREADS=1
+PYTHONHASHSEED=13 python -B -S -m research.night.replay >/tmp/night-review-a
+PYTHONHASHSEED=91 python -B -S -m research.night.replay >/tmp/night-review-b
+cmp /tmp/night-review-a /tmp/night-review-b
+cmp /tmp/night-review-a research/night/evidence.txt
+sha256sum research/night/evidence.txt
+python -B -S -c 'from test_matrix import TestMatrix
+from test_m40 import Features
+for name in ("test_first","test_coverage","test_unique","test_shadow"): TestMatrix(name).debug()
+Features("test_simplify").debug()'
+ruff check --no-cache research/night
+ruff format --check --no-cache research/night
+mypy --strict --cache-dir=/tmp/night-types research/night
+git diff --check 2821796
+git diff --name-only 2821796
+```
+
+For isolated reproduction run `python -B -S -c 'from research.night.replay import probes; probes()'`. For one study run `python -B -S -c 'from research.night.test_policy import PolicyStudy; PolicyStudy("test_blind_spot").debug()'`. Other names are test_minimum, test_conditions, test_edits, test_changes and test_history. No production imports in toolkit.py. adapter.py isolates dynamic calls, whose production signatures are outside the strict typing result.
+
+## Using the toolkit
+
+Supply unique row names, valid nonnegative axis indices, in-domain integer literals and a nonempty ordered policy. Use the same full Cartesian space and order throughout. The code assumes well-formed research inputs. It does not validate arbitrary documents. The operations are pure except for the caller-supplied downstream function, which must be deterministic.
+
+```python
+from research.night.toolkit import Row, domain, values, boundaries, minimum, edits
+
+space = domain(3)
+rows = (Row("high", ((0, ">=", 2),), 1), Row("other", (), 0))
+out = values(rows, space)
+assert out == (0, 0, 1)
+assert boundaries(space, out) == [(0, (1,), (2,))]
+assert minimum(rows, space) == [rows]
+assert edits(space, out, (0,), 1) == [(2,)]
+```
+
+Each term holds an axis index, one of ==, >=, <= or >, and a literal. domain caps products at 64. minimum checks up to eight rows with eight terms each, subject to the candidate cap. For k guards a row offers 1 + 2^k choices counting deletion. Discard the empty policy. For 1,1,1,0 guards this gives 53 candidates. Exhaustion at 52 gives no conclusion. minimum and retune default to 256 candidates and cap at 4096. retune searches literal substitutions on the original axes, preserving order, operators and outputs. A solution lists collateral final changes outside the requested point. An empty list means no feasible edit within the grammar. Exhausted is a separate exception. These bounds assume the supplied tiny fixtures.
+
+## Bounded findings
+
+* For 110, a single constant row cannot realize both outcomes. The broad row and fallback meet that lower bound. Reverse greedy deletion removes the broad row first and retains three. Equal duplicate rows also demonstrate ties. No claim about arbitrary rewritten rules.
+* Two copies of x≥1 are each removable. Deleting both changes x=0. contradictions returns minimal unsatisfiable conjunctions by inclusion. x≥2 and x≤1 contradict one another even after removing a tautology. A late feasible row is priority-shadowed. Three matching row pairs are present and a single conflict core is sufficient to explain one UNIQUE failure.
+* edits compares all 16 destinations for 16 origins, two targets and three lock choices. nearest prefers one edit of distance three, alternatives prefers two of total distance two. Nine adjacent transitions exist. Six lack a sampled endpoint. The separate square has six seed cases. Changing just y≥1 to y=1 escapes them and loses (1,2) and (2,2). This concerns the initial suite and a custom mutation. No inference about strengthen or the built-in mutation operator set.
+* retune finds two one-edit policies for the OR request. One admits (1,0) unintentionally, the other (0,1). A separate exemption pipeline masks one of two upstream changes. Setting risk threshold to zero removes x from semantic dependencies despite its syntactic presence. summary emits every changed point. The January 6 correction changes only January 2 at x=1 across nine historical records. The test compares two fixed knowledge instants, without simultaneous events.
+* All results concern finite fixtures. Exhaustive comparison establishes the listed optima under the specified grammars. Calls to the local engine are empirical checks. No divergence from hand keys observed. Replaying under different hash seeds checks repeatability on one installation. The evidence hash covers the readable transcript, not every intermediate value.
+
+## Ranked suspicions for independent review
+
+1. **Business expectation false positive, higher impact, contract uncertain.** One integer field fixed at zero and one unconditional row returning integer 1 suffice. Matrix.verify_cases reports no failures for True and Release.verify returns ok. Integer 2 fails and integer 1 passes. False also matches 0. Review decisionroom/matrix.py verify_cases and decisionroom/release.py verify together. Decide if Python equality is intentional across wire types. A mistaken Boolean expectation could pass a release check. No real release was submitted.
+2. **Target ambiguity, same possible root cause.** On that singleton nearest and alternatives offer an integer destination for True. Both reject unreachable integer 2 by returning no destination. Review target equality in matrix.py and analysis.py against docs/04-reference.md. Boolean targets lie outside the declared scalar output types. Determine whether rejection, no solution or Python equality is the intended contract.
+3. **Receipt error classification, lower impact.** Drop only facts from a valid receipt. Matrix.replay raises KeyError before comparison. An intact receipt replays and replacing integer 1 with True raises ValueError. Review whether the documented ValueError for content mismatch covers missing members. No incomplete receipt was accepted.
+
+The greedy gap, one representative issue and partial boundary coverage are documented limitations, not ranked engine defects. See docs/06-explain.md and docs/04-reference.md. No proposed fix was applied. Deferred checks include aggregate targets, larger domains, arbitrary expressions, external runtimes and full repository verification.
