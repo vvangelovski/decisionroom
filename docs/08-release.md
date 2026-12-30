@@ -95,3 +95,9 @@ store.close()
 | Interrupted rollout | Reopen the file and read current and history. Activation, scheduling and retirement use separate transactions. Reconcile each before retrying |
 
 The business calendar skips Saturdays, Sundays and supplied holiday dates. A zero-day shift preserves the start. Use it for deadlines. It has no intraday business hours or regional holiday database.
+
+## Upgrading registry callers
+
+Pass the exact nonblank string domain, even for a name such as "1". Use a positive integer for expected, or None when no version is active. Supply Python booleans for rollback and replace. Parse configuration and form inputs explicitly before calling the registry. In Python even the string "false" is truthy. Malformed controls now raise ValueError without recording an event.
+
+No database migration is needed. Review earlier rollback and schedule events against the intended changes if a caller previously passed strings or numeric flags. Existing events remain unchanged.

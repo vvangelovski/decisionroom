@@ -8,6 +8,11 @@ from .matrix import Matrix, dump, require
 from .release import Release, instant
 
 
+def _check_domain(domain: str) -> None:
+    # SQLite TEXT affinity can otherwise resolve integer 1 as domain "1".
+    require(type(domain) is str and domain.strip(), "Expected nonblank domain")
+
+
 class Registry:
     def __init__(self, path, *, reviewers, operators, quorum=1, clock=None):
         self.clock = clock or (lambda: datetime.now(UTC))
@@ -42,6 +47,7 @@ class Registry:
         )
 
     def history(self, domain):
+        _check_domain(domain)
         return [
             dict(r)
             for r in self.db.execute(
@@ -51,6 +57,7 @@ class Registry:
         ]
 
     def current(self, domain):
+        _check_domain(domain)
         row = self.db.execute(
             "SELECT version FROM events WHERE domain=? AND action IN ('activate','rollback') ORDER BY id DESC LIMIT 1",
             (domain,),
@@ -58,6 +65,7 @@ class Registry:
         return row[0] if row else None
 
     def _submission(self, domain, version):
+        _check_domain(domain)
         require(type(version) is int and version > 0, "Expected version number")
         row = self.db.execute(
             "SELECT actor,body FROM events WHERE domain=? AND version=? AND action='submit'",
@@ -106,6 +114,11 @@ class Registry:
             if actor not in self.operators:
                 raise PermissionError("Operator required")
             self._submission(domain, version)
+            require(type(rollback) is bool, "Expected Boolean rollback")
+            require(
+                expected is None or (type(expected) is int and expected > 0),
+                "Expected positive active version or None",
+            )
             active = self.current(domain)
             require(active == expected and active != version, "Stale or unchanged version")
             events = [e for e in self.history(domain) if e["version"] == version]
@@ -148,6 +161,7 @@ class Registry:
             self._log(domain, version, "retire", actor, reason)
 
     def _periods(self, domain, cutoff):
+        _check_domain(domain)
         records = self.db.execute(
             "SELECT * FROM events WHERE domain=? AND action IN ('schedule','retire') AND created<=? ORDER BY id",
             (domain, cutoff),
@@ -177,6 +191,7 @@ class Registry:
             if actor not in self.operators:
                 raise PermissionError("Operator required")
             self.check_approval(domain, version)
+            require(type(replace) is bool, "Expected Boolean replace")
             overlaps = [
                 (a, b, v)
                 for a, b, v in self._periods(domain, instant(self.clock()))
