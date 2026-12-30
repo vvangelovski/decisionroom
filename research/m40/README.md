@@ -12,3 +12,7 @@ No claims for arbitrary expressions, unbounded domains, performance or productio
 ## Additional challenges before replay
 
 On all-true flags and quantity 2, test A OR (B AND Q≥2). Deleting A first leaves two necessary facts though A alone suffices. For A OR B both singletons should suffice, so omission from a chosen minimum does not imply global irrelevance. Reverse canonical axes by renaming maintenance inputs, compare all 12 points and changed cardinality. A deliberately crossed binding should fail. Explicitly distinguish a one-day expiry mutant from the effective history. Test that XML identity is weaker than value parity using a non-generated rule name.
+
+## Typed DMN follow-up
+
+Per docs/03-interop.md lines 56–65, expect an integer FIRST score of 7 only on leap day with at least one cent and the literal category A&B. Expect −1 elsewhere on Feb 28–29 2024 × zero or one cent × A&B or dash. Strict greater than should lose precisely the positive point. Check lexical wire fixtures and exact result type internally, excluding timezone conversion and general FEEL.

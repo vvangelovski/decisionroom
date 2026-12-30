@@ -11,7 +11,7 @@ def main() -> None:
     suite.run(result)
     for case, detail in result.errors + result.failures:
         print(case, detail)
-    if not result.wasSuccessful() or result.skipped or result.testsRun != 7:
+    if not result.wasSuccessful() or result.skipped or result.testsRun != 8:
         raise SystemExit(1)
     print("verified", result.testsRun)
 

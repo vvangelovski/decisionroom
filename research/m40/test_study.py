@@ -82,6 +82,7 @@ class Study(TestCase):
     def structure(self, rows: Rows, m: Any, space: list[Facts]) -> None:
         a = m.analyze()
         winners = {hits(rows, f)[0] for f in space}
+
         self.assertEqual(a.unreachable_rules, [r[0] for r in rows if r[0] not in winners])
         self.assertEqual(
             a.redundant_rules,
@@ -99,9 +100,9 @@ class Study(TestCase):
         m = table(c, 1, shadow)
         self.structure(shadow, m, c.space())
         self.assertEqual(m.analyze().unreachable_rules, ["duplicate"])
-        self.assertEqual(
-            scan(rows, c.space()), [m.analyze().simplify().evaluate(f) for f in c.space()]
-        )
+        simple = m.analyze().simplify()
+        self.assertLess(len(simple.document["rules"]), len(shadow))
+        self.assertEqual(scan(rows, c.space()), [simple.evaluate(f) for f in c.space()])
         incomplete = rows[:-1]
         bad = table(c, 1, incomplete, "unique")
         groups: dict[str, list[Facts]] = {"gap": [], "overlap": []}
@@ -135,8 +136,8 @@ class Study(TestCase):
             )
             sufficient = certificates(rows, space, f)
             best = out.minimal_evidence
-            self.assertIn(best, sufficient)
-            self.assertEqual(len(best), len(sufficient[0]))
+            self.assertEqual(best, sufficient[0])
+            self.assertTrue(all(len(best) <= len(option) for option in sufficient))
             self.assertEqual(set(out.irrelevant_facts), set(f) - set(best))
             for k in best:
                 self.assertNotIn({i: v for i, v in best.items() if i != k}, sufficient)
@@ -165,6 +166,9 @@ class Study(TestCase):
                         )
                     evidence.append([why, actual])
         self.assertGreater(ties, 0)
+        self.assertEqual(m.alternatives(space[-1], "inspect", locked=(c.a,)), [])
+        self.assertTrue(m.alternatives(space[-1], "inspect"))
+        self.assertEqual(m.alternatives(space[2], "inspect", costs={c.b: 2})[0]["cost"], 2)
         self.assertNotEqual(
             ranked(rows, space, space[2], "inspect", (), {}),
             ranked(rows, space, space[2], "inspect", (), {c.b: 2}),
@@ -262,7 +266,7 @@ class Study(TestCase):
             shortest = m.decide(f).minimal_evidence
             options = certificates(rows, c.space(), f)
             singletons = [x for x in options if len(x) == 1]
-            self.assertIn(shortest, singletons)
+            self.assertEqual(shortest, singletons[0])
             greedy = f.copy()
             for k in f:
                 trial = {i: x for i, x in greedy.items() if i != k}
@@ -287,3 +291,47 @@ class Study(TestCase):
             self.assertEqual([model.evaluate(x) for x in points], expected)
             crossed = [model.evaluate(x | {"a": x["z"], "z": x["a"]}) for x in points]
             self.assertNotEqual(crossed, expected)
+
+    def test_typed(self) -> None:
+        dates = ["2024-02-28", "2024-02-29"]
+        cents = ["0.00", "0.01"]
+        labels = ["-", "A&B"]
+        m = Matrix(
+            {
+                "domain": "claim",
+                "version": 1,
+                "mode": "first",
+                "fields": {
+                    "day": {"type": "date", "min": dates[0], "max": dates[1]},
+                    "amount": {"type": "decimal", "min": cents[0], "max": cents[1], "scale": 2},
+                    "label": {"type": "category", "choices": labels},
+                },
+                "rules": [
+                    {
+                        "name": "special",
+                        "when": [
+                            ["day", "==", dates[1]],
+                            ["amount", ">=", cents[1]],
+                            ["label", "==", labels[1]],
+                        ],
+                        "then": 7,
+                    },
+                    {"name": "default", "when": [], "then": -1},
+                ],
+            }
+        )
+        doc = m.document
+        doc["rules"][0]["when"][1][1] = ">"
+        mutant = Matrix(doc)
+        points = [
+            {"day": d, "amount": n, "label": k} for d in dates for n in cents for k in labels
+        ]
+        gold = [-1] * 7 + [7]
+        for engine in (m, roundtrip(m), m.compiled(), m.analyze().diagram):
+            actual = [engine.evaluate(f) for f in points]
+            self.assertTrue(all(type(x) is int for x in actual))
+            self.assertEqual(actual, gold)
+        self.assertEqual(
+            [i for i, f in enumerate(points) if mutant.evaluate(f) != gold[i]], [7]
+        )
+        print("typed", digest([points, gold]))
