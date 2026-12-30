@@ -84,7 +84,7 @@ def optimize(t: Table, budget: int = 4096, audit: bool = False) -> Search:
     assert bound is not None
     if type(budget) is not int or budget < 0:
         raise ValueError("budget")
-    if bound > min(budget, 4096):
+    if bound > min(budget, 4096) or sum(1 + len(r.tests) for r in t.rows) > 12:
         return Search("inconclusive", bound)
     if not audit:
         return minimize(t, budget)
@@ -105,7 +105,12 @@ def certify(t: Table, s: Search, audit: bool = False, budget: int = 4096) -> boo
     validate(t)
     width = sum(1 + len(r.tests) for r in t.rows)
     count = prod(1 + 2 ** len(r.tests) for r in t.rows) - 1
-    if width > 12 or count > min(budget, 4096) or s.status != "optimal":
+    if (
+        type(budget) is not int
+        or width > 12
+        or count > min(budget, 4096)
+        or s.status != "optimal"
+    ):
         return False
     space = list(product(*(range(n) for _, n in t.axes)))
     gold = [reference(t, p) for p in space]
@@ -148,6 +153,16 @@ class Proof:
     status: str
     audit: bool
     events: tuple[Event, ...] = ()
+
+    def explanations(self) -> tuple[str, ...]:
+        def describe(t: Trace) -> str:
+            return f"{t[0]!r}, selected {t[2]!r}, matches {t[1]!r}"
+
+        return tuple(
+            f"{point} {kind}: {describe(x)} -> {describe(y)}"
+            for point, x, y, kind in self.events
+            if x != y
+        )
 
     def summary(self) -> dict[str, int]:
         return dict(Counter(e[3] for e in self.events))
@@ -196,6 +211,8 @@ def replay(a: Table, b: Table, s: Proof, audit: bool = False, budget: int = 32) 
     validate(a)
     validate(b)
     if (a.domain, a.mode, sorted(a.axes)) != (b.domain, b.mode, sorted(b.axes)):
+        return False
+    if type(budget) is not int or prod(n for _, n in a.axes) > budget:
         return False
     rows = []
     different = False

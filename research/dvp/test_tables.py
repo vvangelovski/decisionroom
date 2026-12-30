@@ -24,6 +24,10 @@ class Tables(TestCase):
         self.assertEqual(proof.summary(), {"trace": 2, "same": 1})
         self.assertEqual(proof.events[0][1][1:], (("a", "wide", "other"), ("a",)))
         self.assertEqual(proof.events[0][2][1:], (("wide", "other"), ("wide",)))
+        self.assertEqual(len(proof.explanations()), 2)
+        self.assertIn("selected ('a',)", proof.explanations()[0])
+        self.assertIn("selected ('wide',)", proof.explanations()[0])
+        self.assertFalse(replay(trap, t, proof, True, 2))
         self.assertTrue(replay(trap, t, proof, True))
         self.assertFalse(replay(trap, t, proof))
 
@@ -64,6 +68,12 @@ class Tables(TestCase):
             self.assertFalse(replay(t, v, compare(t, v, 5)))
 
     def test_validation(self) -> None:
+        large = replace(
+            trap, rows=(replace(a, tests=a.tests * 6), replace(wide, tests=wide.tests * 5))
+        )
+        self.assertEqual(optimize(large).status, "inconclusive")
+        with self.assertRaises(ValueError):
+            optimize(trap, -1)
         for t in (
             replace(trap, mode="collect"),
             replace(trap, rows=(a, a)),

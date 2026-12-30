@@ -163,7 +163,7 @@ def explain(q: Request, hidden: Fields = ()) -> str:
 
     route = model(q.problem).decide(q.start).evidence
     lines = [
-        f"Route {route['value']} via {route['selected'][0]} given {show({k: q.start[k] for k in minimum(q)[0]})}.",
+        f"Route {route['value']} via {route['selected'][0]}. Visible outcome evidence: {show({k: q.start[k] for k in minimum(q)[0]})}.",
         f"Target {q.target!r}.",
     ]
     if result.rows:
