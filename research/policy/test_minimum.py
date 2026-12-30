@@ -1,4 +1,6 @@
 from dataclasses import replace
+from itertools import product
+from math import prod
 from unittest import TestCase
 
 from .adapter import build
@@ -6,9 +8,9 @@ from .exact import Key, Plan, Row, Table, apply, cost, keys, minimize, observe, 
 
 
 def flat(t: Table, expected: tuple[Key, ...]) -> tuple[Plan, ...]:
-    """Second enumeration for one-axis hand keys, without using solver evaluation."""
+    """Second enumeration for hand keys, without using solver evaluation."""
     width = sum(1 + len(r.tests) for r in t.rows)
-    if width > 12 or len(t.axes) != 1:
+    if width > 12 or len(t.axes) > 6 or prod(n for _, n in t.axes) > 32:
         raise ValueError("outside independent check")
     valid = []
     for mask in range(1, 1 << width):
@@ -23,12 +25,13 @@ def flat(t: Table, expected: tuple[Key, ...]) -> tuple[Plan, ...]:
             offset += 1 + len(row.tests)
         else:
             outcomes: list[Key] = []
-            for x in range(t.axes[0][1]):
+            for p in product(*(range(n) for _, n in t.axes)):
                 hits = []
                 for i, js in kept:
                     matches = True
                     for j in js:
-                        _, op, n = t.rows[i].tests[j]
+                        axis, op, n = t.rows[i].tests[j]
+                        x = p[axis]
                         matches &= {
                             "==": x == n,
                             "!=": x != n,
@@ -164,3 +167,27 @@ class Minimum(TestCase):
             .diff(build(replace(trap, rows=(replace(wide, result="1"), fallback))))
             .equivalent
         )
+
+    def test_axes(self) -> None:
+        t = Table(
+            "pair",
+            (("x", 2), ("y", 2)),
+            "first",
+            (Row("both", ((0, ">=", 1), (1, "!=", 0), (1, ">", 0)), 1), fallback),
+        )
+        gold: tuple[Key, ...] = tuple(("int", v) for v in (0, 0, 0, 1))
+        result = minimize(t)
+        self.assertEqual(keys(t), gold)
+        self.assertEqual(result.winners, flat(t, gold))
+        self.assertEqual(len(result.winners), 2)
+        self.assertEqual(result.winners[0], ((0, (0, 1)), (1, ())))
+        self.assertNotEqual(keys(apply(t, ((0, (0,)), (1, ())))), gold)
+        greedy = build(t).analyze().simplify()
+        for p in points(t):
+            f = {"x": p[0], "y": p[1]}
+            self.assertEqual(greedy.evaluate(f), int(p == (1, 1)))
+            for plan in result.winners:
+                self.assertEqual(build(apply(t, plan)).evaluate(f), int(p == (1, 1)))
+        with self.assertRaises(ValueError):
+            flat(replace(t, rows=t.rows * 3), gold)
+        print("pair", result.candidates, result.winners)

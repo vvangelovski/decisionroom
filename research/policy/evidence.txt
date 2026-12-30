@@ -1,0 +1,13 @@
+pair 17 (((0, (0, 1)), (1, ())), ((0, (0, 2)), (1, ())))
+trap 53 ((2, (0,)), (3, ())) 1 greedy (3, 2) trace [0, 1]
+tie 17 ((0, (0,)), (2, ())) 2 greedy (2, 1) trace [0]
+typed 5 ((0, (0,)), (1, ())) 1 greedy (2, 1) trace []
+priority 17 ((0, (0,)), (1, (0,)), (2, ())) 1 greedy (3, 2) trace []
+contradiction 9 ((1, ()),) 1 greedy (1, 0) trace []
+partition 8 ((0, (0,)), (1, (0,))) 1 greedy (2, 2) trace []
+invalid 8 ((0, (0,)), (1, (0,))) 1 greedy None trace []
+gap 2 ((0, (0,)),) 1 greedy None trace []
+maintenance queries 192 empty 40 with ties 116 destinations 1408 98e9be587d0eacf8e180894e1122a8ddf15664dba208ac4b4d796d3dea1207d8
+procurement queries 192 empty 32 with ties 124 destinations 1408 64b631e361810c75418b38ef5decc48be0a99bdf26efe5a9c77572ffaaa2e1f4
+synthetic queries 128 empty 8 with ties 108 destinations 1344 4dfe54e6291f996f4493547b7fcff429c618886bd37e7565076a202ea4863c72
+verified 6
