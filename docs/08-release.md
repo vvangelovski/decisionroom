@@ -101,3 +101,5 @@ The business calendar skips Saturdays, Sundays and supplied holiday dates. A zer
 Pass the exact nonblank string domain, even for a name such as "1". Use a positive integer for expected, or None when no version is active. Supply Python booleans for rollback and replace. Parse configuration and form inputs explicitly before calling the registry. In Python even the string "false" is truthy. Malformed controls now raise ValueError without recording an event.
 
 No database migration is needed. Review earlier rollback and schedule events against the intended changes if a caller previously passed strings or numeric flags. Existing events remain unchanged.
+
+Release.submit snapshots each supplied case using the candidate's canonical wire facts. Reusing or editing the caller's record after submission leaves the activation checks unchanged. To test changed facts, call verify with the new cases explicitly. Keep the Release object for activation and retain the original review materials separately.

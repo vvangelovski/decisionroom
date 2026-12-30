@@ -109,7 +109,11 @@ class Release:
         return {"ok": not failed, "failed": failed, "metrics": metrics}
 
     def submit(self, actor, reason, tests=()):
-        tests = list(tests)
+        # Pin the exact facts used by both verification passes, independent of caller edits.
+        tests = [
+            (self.candidate._wire(self.candidate._encode(facts)), expected)
+            for facts, expected in tests
+        ]
         require(self.verify(tests)["ok"], "Failed release gate")
         self.store.submit(self.candidate, actor, reason)
         self._tests = tests

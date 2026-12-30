@@ -68,3 +68,14 @@ class Results(TestCase):
         for change in ({"value": True}, {"facts": None}, {"value": object()}):
             with self.assertRaises(ValueError):
                 m.replay(receipt | change)
+
+    def test_retained(self) -> None:
+        release = self.db.propose(policy())
+        case = [self.facts, 1]
+        release.submit("a", "pin", [case])
+        self.db.approve("routing", 1, "r", "ok")
+        self.facts["x"] = False
+        with self.assertRaises(ValueError):
+            release.verify([case])
+        release.activate("o", "go")
+        self.assertEqual(self.db.current("routing"), 1)
