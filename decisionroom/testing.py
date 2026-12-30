@@ -129,27 +129,36 @@ def _add_cases(suite: Suite, survivors: list[Survivor]) -> None:
             suite.cases.append(case)
 
 
-def _edits(m: Matrix) -> Iterator[tuple[str, Matrix]]:
+def extended_mutants(m: Matrix, *, limit: int = 256) -> Iterator[tuple[str, Matrix]]:
+    """Yield extended-v1 single edits in source order. Never silently truncate."""
+    require(type(limit) is int and limit > 0, "Expected positive mutation limit")
+
+    def fresh() -> dict[str, Any]:
+        nonlocal limit
+        require(limit > 0, "Mutation budget exceeded")
+        limit -= 1
+        return m.document
+
     rows = m.document["rules"]
     for i, row in enumerate(rows):
         if len(rows) > 1:
-            doc = m.document
+            doc = fresh()
             doc["rules"].pop(i)
             yield f"delete {i}", Matrix(doc)
         for j, (key, op, value) in enumerate(row["when"]):
             pos = f"{i}.{j}"
-            doc = m.document
+            doc = fresh()
             doc["rules"][i]["when"].pop(j)
             yield f"remove {pos}", Matrix(doc)
             field = m._fields[key]
             if op == "in":
                 if len(value) > 1:
                     for n in range(len(value)):
-                        doc = m.document
+                        doc = fresh()
                         doc["rules"][i]["when"][j][2].pop(n)
                         yield f"member {pos} {n}", Matrix(doc)
                 if field.kind == "boolean":
-                    doc = m.document
+                    doc = fresh()
                     doc["rules"][i]["when"][j][2] = [not v for v in value]
                     yield f"invert {pos}", Matrix(doc)
                 continue
@@ -157,38 +166,30 @@ def _edits(m: Matrix) -> Iterator[tuple[str, Matrix]]:
             operators = ("==", "!=", "<", "<=", ">", ">=") if ordered else ("==", "!=")
             for replacement in operators:
                 if replacement != op:
-                    doc = m.document
+                    doc = fresh()
                     doc["rules"][i]["when"][j][1] = replacement
                     yield f"operator {pos} {replacement}", Matrix(doc)
             if field.kind == "boolean":
-                doc = m.document
+                doc = fresh()
                 doc["rules"][i]["when"][j][2] = not value
                 yield f"invert {pos}", Matrix(doc)
             if ordered:
                 for step in (-1, 1):
                     edge = field.encode(value) + step
                     if field.low <= edge <= field.high:
-                        doc = m.document
+                        doc = fresh()
                         doc["rules"][i]["when"][j][2] = field.wire(edge)
                         yield f"boundary {pos} {step:+d}", Matrix(doc)
-        doc = m.document
+        doc = fresh()
         old = row["then"]
         doc["rules"][i]["then"] = old + 1 if isinstance(old, int) else old + "!"
         kind = "output" if row["when"] else "default"
         yield f"{kind} {i}", Matrix(doc)
         if i + 1 < len(rows):
-            doc = m.document
+            doc = fresh()
             rules = doc["rules"]
             rules[i], rules[i + 1] = rules[i + 1], rules[i]
             yield f"swap {i} {i + 1}", Matrix(doc)
-
-
-def extended_mutants(m: Matrix, *, limit: int = 256) -> Iterator[tuple[str, Matrix]]:
-    """Yield extended-v1 single edits in source order. Never silently truncate."""
-    require(type(limit) is int and limit > 0, "Expected positive mutation limit")
-    for n, edit in enumerate(_edits(m), 1):
-        require(n <= limit, "Mutation budget exceeded")
-        yield edit
 
 
 def audit_mutations(

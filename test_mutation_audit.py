@@ -145,3 +145,29 @@ class Audit(TestCase):
             report["survived"], [{"mutation": "swap 0 1", "witness": {"x": 1, "y": 1}}]
         )
         self.assertEqual(report["denominator"], 3)
+
+    def test_limit_before_construction(self) -> None:
+        from unittest.mock import patch
+
+        m = square()
+        with patch("decisionroom.testing.Matrix", wraps=Matrix) as build:
+            stream = extended_mutants(m, limit=1)
+            self.assertEqual(next(stream)[0], "delete 0")
+            with self.assertRaisesRegex(ValueError, "Mutation budget"):
+                next(stream)
+            self.assertEqual(build.call_count, 1)
+
+    def test_unique(self) -> None:
+        doc = square().document
+        doc["mode"] = "unique"
+        doc["fields"] = {"x": {"type": "boolean"}}
+        doc["rules"][0]["when"] = [["x", "==", True]]
+        doc["rules"][1]["when"] = [["x", "==", False]]
+        suite = Matrix(doc).generate_tests()
+        report = audit_mutations(suite)
+        self.assertEqual(report["generated"], 11)
+        self.assertEqual(report["equivalent"], ["swap 0 1"])
+        self.assertEqual(report["denominator"], 10)
+        self.assertEqual(report["score"], 1.0)
+        self.assertIn("delete 0", report["killed"])
+        self.assertIn("remove 1.0", report["killed"])
