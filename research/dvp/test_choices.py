@@ -1,9 +1,11 @@
 from collections.abc import Mapping
 from dataclasses import replace
-from unittest import TestCase
 from pathlib import Path
+from unittest import TestCase
+
 from research.policy.oracle import problems
-from .choices import Request, solve, verify, evidence, minimum, check_minimum, model, explain
+
+from .choices import Request, check_minimum, evidence, explain, minimum, model, solve, verify
 
 p = problems[-1]
 base = Request(p, p.points()[0], 1)
@@ -73,8 +75,8 @@ class Choices(TestCase):
         self.assertFalse(verify(blocked, a))
         i = next(
             i
-            for i, (l, r) in enumerate(zip(a.rows, a.rows[1:], strict=False))
-            if (l["cost"], l["count"]) == (r["cost"], r["count"])
+            for i, (left, r) in enumerate(zip(a.rows, a.rows[1:], strict=False))
+            if (left["cost"], left["count"]) == (r["cost"], r["count"])
         )
         self.assertFalse(
             verify(

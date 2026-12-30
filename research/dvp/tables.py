@@ -1,20 +1,21 @@
 """Small deletion proofs and exhaustive version comparisons."""
 
+from collections import Counter
 from dataclasses import dataclass
 from itertools import product
 from math import prod
-from collections import Counter
+
 from research.policy.exact import (
-    Table,
     Key,
-    Point,
     Plan,
+    Point,
     Search,
+    Table,
     apply,
+    cost,
+    minimize,
     observe,
     points,
-    minimize,
-    cost,
 )
 
 type Trace = tuple[Key, tuple[str, ...], tuple[str, ...]]
@@ -81,7 +82,7 @@ def optimize(t: Table, budget: int = 4096, audit: bool = False) -> Search:
     validate(t)
     bound = minimize(t, 0).candidates
     assert bound is not None
-    if type(budget) != int or not 0 <= budget:
+    if type(budget) is not int or budget < 0:
         raise ValueError("budget")
     if bound > min(budget, 4096):
         return Search("inconclusive", bound)
@@ -177,14 +178,16 @@ def align(a: Table, b: Table) -> Table:
 
 def compare(a: Table, b: Table, budget: int = 32, audit: bool = False) -> Proof:
     aligned = align(a, b)
-    if type(budget) != int or budget < 0:
+    if type(budget) is not int or budget < 0:
         raise ValueError("budget")
     if len(points(a)) > budget:
         return Proof("inconclusive", audit)
     events = []
     for p in points(a):
-        l, r = observe(a, p), observe(aligned, p)
-        events.append((p, l, r, "outcome" if l[0] != r[0] else "trace" if l != r else "same"))
+        left, r = observe(a, p), observe(aligned, p)
+        events.append(
+            (p, left, r, "outcome" if left[0] != r[0] else "trace" if left != r else "same")
+        )
     proof = Proof("equivalent", audit, tuple(events))
     return Proof("different", audit, proof.events) if proof.witness() else proof
 

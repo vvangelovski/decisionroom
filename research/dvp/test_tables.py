@@ -1,9 +1,11 @@
 from dataclasses import replace
 from unittest import TestCase
-from research.policy.test_minimum import trap, a, wide, fallback
-from research.policy.exact import apply, Row
+
 from research.policy.adapter import build
-from .tables import optimize, certify, compare, replay
+from research.policy.exact import Row, apply
+from research.policy.test_minimum import a, fallback, trap, wide
+
+from .tables import certify, compare, optimize, replay
 
 
 class Tables(TestCase):

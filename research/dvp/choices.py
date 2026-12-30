@@ -3,10 +3,11 @@
 from dataclasses import dataclass, field
 from itertools import combinations
 from json import dumps
+
 from decisionroom import Matrix
 from decisionroom.matrix import Record
-from research.policy.adapter import synthetic, narrow
-from research.policy.oracle import Facts, Problem, rank, problems
+from research.policy.adapter import narrow, synthetic
+from research.policy.oracle import Facts, Problem, problems, rank
 
 
 def model(p: Problem) -> Matrix:
@@ -30,7 +31,7 @@ class Request:
             p not in problems
             or set(self.start) != set(p.axes)
             or any(
-                not any(type(v) == type(x) and v == x for x in p.axes[k])
+                not any(type(v) is type(x) and v == x for x in p.axes[k])
                 for k, v in self.start.items()
             )
         ):
@@ -39,7 +40,7 @@ class Request:
             set(self.locks) | set(self.costs) | set(self.directions)
         ) <= self.start.keys() or len(set(self.locks)) != len(self.locks):
             raise ValueError("field")
-        if any(type(w) != int or w < 1 for w in self.costs.values()):
+        if any(type(w) is not int or w < 1 for w in self.costs.values()):
             raise ValueError("weight")
         if any(
             k in ("asset", "supplier", "urgent", "high") or d not in ("increase", "decrease")
@@ -58,7 +59,7 @@ class Answer:
 
 def solve(q: Request, budget: int = 32, nearest: bool = False) -> Answer:
     q.validate()
-    if type(budget) != int or budget < 0:
+    if type(budget) is not int or budget < 0:
         raise ValueError("budget")
     if nearest and (q.costs or q.directions):
         raise ValueError("nearest supports locks only")
