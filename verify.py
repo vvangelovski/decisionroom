@@ -30,7 +30,7 @@ def main():
     if args.lab:
         run("ruff", "check", ".")
         run("ruff", "format", "--check", ".")
-        run(py, "-m", "mypy", "decisionroom")
+        run(py, "-m", "mypy", "--strict", "decisionroom")
         run(py, "typing_checks.py")
         run(py, "-m", "pytest", "-q")
         run(py, "-S", "scenarios.py")
