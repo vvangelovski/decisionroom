@@ -5,13 +5,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from .examples import cases, example
-from .matrix import Matrix
+from .matrix import Matrix, Record
 
 
-def simulate(payload):
+def simulate(payload: Record) -> dict[str, object]:
     m = Matrix(payload["draft"])
     report = m.check()
-    result = {"report": report}
+    result: dict[str, object] = {"report": report}
     if report["issues"]:
         return result
     out = m.decide(payload["facts"])

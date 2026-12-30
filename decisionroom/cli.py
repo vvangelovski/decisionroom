@@ -84,11 +84,11 @@ def main(args=None):
                             "equivalent": d.equivalent,
                         }
                     elif action == "partial":
-                        p = m.partial(data)
+                        partial = m.partial(data)
                         result = {
-                            "outcomes": sorted(p.possible_outcomes, key=repr),
-                            "required": p.required_facts,
-                            "next": p.next_question,
+                            "outcomes": sorted(partial.possible_outcomes, key=repr),
+                            "required": partial.required_facts,
+                            "next": partial.next_question,
                         }
                     elif action == "explain":
                         out = m.decide(data)

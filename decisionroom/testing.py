@@ -67,7 +67,7 @@ class Suite:
 
     def coverage(self):
         # type: () -> Coverage
-        reached = set()
+        reached: set[str] = set()
         for x, _ in self.cases:
             reached.update(self.policy.decide(x).selected)
         return {

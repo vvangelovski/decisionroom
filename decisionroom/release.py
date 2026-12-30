@@ -1,11 +1,20 @@
 """Policy review gates, shadow comparison and deterministic rollout."""
 
+import collections.abc as abc
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Protocol
+from typing import Protocol, TypedDict
 from zlib import crc32
 
-from .matrix import Matrix, require
+from .matrix import Matrix, Outcome, Record, require
+
+type Cases = abc.Iterable[tuple[object, object]]
+
+
+class Verification(TypedDict):
+    ok: bool
+    failed: list[str]
+    metrics: dict[str, float | None]
 
 
 class Store(Protocol):
@@ -31,7 +40,7 @@ class BusinessCalendar:
         return start
 
 
-def instant(value):
+def instant(value: datetime) -> str:
     require(
         isinstance(value, datetime) and value.utcoffset() is not None,
         "Expected timezone-aware instant",
@@ -45,20 +54,25 @@ class Gate:
     minimum: float
 
 
-def no_new_conflicts():
+def no_new_conflicts():  # type: () -> Gate
     return Gate("no_conflicts", 1)
 
 
-def coverage_at_least(fraction):
+def coverage_at_least(fraction):  # type: (float) -> Gate
     return Gate("coverage", fraction)
 
 
-def mutation_score_at_least(fraction):
+def mutation_score_at_least(fraction):  # type: (float) -> Gate
     return Gate("mutation", fraction)
 
 
 class Release:
-    def __init__(self, store: Store, candidate: Matrix, baseline=None):
+    def __init__(
+        self,
+        store: Store,
+        candidate: Matrix,
+        baseline=None,  # type: Matrix | None
+    ):
         self.store = store
         self.candidate = Matrix(candidate.document)
         doc = candidate.document
@@ -74,9 +88,9 @@ class Release:
             )
         require(self.expected is None or self.version > self.expected, "Increase the version")
         self.gates: list[Gate] = []
-        self._tests: list[tuple[dict, object]] = []
+        self._tests: list[tuple[Record, object]] = []
 
-    def require(self, *gates):
+    def require(self, *gates):  # type: (*Gate) -> Release
         require(
             all(
                 g.metric in ("no_conflicts", "mutation", "coverage") and 0 <= g.minimum <= 1
@@ -87,7 +101,7 @@ class Release:
         self.gates.extend(gates)
         return self
 
-    def verify(self, tests=()):
+    def verify(self, tests=()):  # type: (Cases) -> Verification
         m = self.candidate
         m.publish()
         if self.baseline:
@@ -98,17 +112,17 @@ class Release:
         suite = m.generate_tests().strengthen()
         suite.cases.extend(tests)
         coverage = 1 - len(suite.coverage()["uncovered"]) / len(m._rows)
-        metrics = {"coverage": coverage, "no_conflicts": 1}
+        metrics: dict[str, float | None] = {"coverage": coverage, "no_conflicts": 1}
         if any(g.metric == "mutation" for g in self.gates):
             metrics["mutation"] = suite.mutations()["score"]
         failed = [
             g.metric
             for g in self.gates
-            if metrics[g.metric] is None or metrics[g.metric] < g.minimum
+            if (score := metrics[g.metric]) is None or score < g.minimum
         ]
         return {"ok": not failed, "failed": failed, "metrics": metrics}
 
-    def submit(self, actor, reason, tests=()):
+    def submit(self, actor, reason, tests=()):  # type: (str, str, Cases) -> None
         # Pin the exact facts used by both verification passes, independent of caller edits.
         tests = [
             (self.candidate._wire(self.candidate._encode(facts)), expected)
@@ -118,11 +132,12 @@ class Release:
         self.store.submit(self.candidate, actor, reason)
         self._tests = tests
 
-    def shadow(self, records):
-        require(self.baseline is not None, "No baseline")
+    def shadow(self, records):  # type: (abc.Iterable[object]) -> list[Record]
+        if self.baseline is None:
+            raise ValueError("No baseline")
         return self.baseline.impact(self.candidate, records)
 
-    def _check(self):
+    def _check(self):  # type: () -> None
         require(self.store.current(self.domain) == self.expected, "Stale baseline")
         require(
             self.store.get(self.domain, self.version).document == self.candidate.document,
@@ -130,16 +145,17 @@ class Release:
         )
         require(self.verify(self._tests)["ok"], "Failed release gate")
 
-    def activate(self, actor, reason):
+    def activate(self, actor, reason):  # type: (str, str) -> None
         self._check()
         self.store.activate(self.domain, self.version, actor, reason, expected=self.expected)
 
-    def canary(self, subject, facts, percent):
-        require(
-            type(percent) is int and 0 <= percent <= 100 and self.baseline is not None,
-            "Invalid rollout",
-        )
+    def canary(self, subject, facts, percent):  # type: (str, object, int) -> Outcome
+        if type(percent) is not int or not 0 <= percent <= 100 or self.baseline is None:
+            raise ValueError("Invalid rollout")
         self._check()
         self.store.check_approval(self.domain, self.version)
         bucket = crc32(f"{self.domain}/{self.version}/{subject}".encode()) % 100
-        return (self.candidate if bucket < percent else self.baseline).decide(facts)
+        decision: Outcome = (self.candidate if bucket < percent else self.baseline).decide(
+            facts
+        )
+        return decision

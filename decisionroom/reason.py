@@ -1,15 +1,19 @@
 """Reduced ordered multi-valued decision diagrams and exact local explanations."""
 
 from bisect import bisect_right
+from collections.abc import Mapping
 from functools import cache
 from itertools import combinations
 
 from .analysis import outcome, prune
-from .matrix import Matrix, require
+from .matrix import Matrix, Outcome, Record, Result, require
+
+type Node = tuple[None, tuple[str, Result | None]] | tuple[str, tuple[tuple[int, int], ...]]
+type Bounds = dict[str, tuple[str | int, str | int]]
 
 
 class Diagram:
-    def __init__(self, table, limit=50000):
+    def __init__(self, table, limit=50000):  # type: (Matrix, int) -> None
         self.table = table
         # Prefer fields that eliminate many rows early, then the smaller fanout.
         order = sorted(
@@ -27,13 +31,14 @@ class Diagram:
             for mask in masks:
                 fixed &= mask
             suffix.append(fixed)
-        shared = {}
-        nodes = []
+        shared: dict[Node, int] = {}
+        nodes: list[Node] = []
         self.visits = 0
         work = 0
 
         @cache
-        def build(i, bits):
+        def build(i: int, bits: int) -> int:
+            node: Node
             nonlocal work
             self.visits += 1
             require(self.visits <= limit, "Diagram state budget exceeded")
@@ -64,16 +69,17 @@ class Diagram:
         self.root = build(0, table._full)
         self.nodes = tuple(nodes)
 
-    def regions(self, limit=10000):
-        result = []
+    def regions(self, limit=10000):  # type: (int) -> list[Record]
+        result: list[Record] = []
         t = self.table
 
-        def walk(node, path):
-            k, edges = self.nodes[node]
-            if k is None:
+        def walk(node: int, path: Bounds) -> None:
+            branch = self.nodes[node]
+            if branch[0] is None:
                 require(len(result) < limit, "Region budget exceeded")
-                result.append({"bounds": path, "outcome": edges})
+                result.append({"bounds": path, "outcome": branch[1]})
                 return
+            k, edges = branch
             f = t._fields[k]
             for j, (lo, child) in enumerate(edges):
                 hi = edges[j + 1][0] - 1 if j + 1 < len(edges) else f.high
@@ -82,19 +88,22 @@ class Diagram:
         walk(self.root, {})
         return result
 
-    def evaluate(self, facts):
+    def evaluate(self, facts):  # type: (object) -> Result
         x = self.table._encode(facts)
         n = self.root
         while True:
-            k, v = self.nodes[n]
-            if k is None:
-                require(v[0] == "ok", v[0])
-                return v[1]
+            branch = self.nodes[n]
+            if branch[0] is None:
+                status, result = branch[1]
+                if status != "ok" or result is None:
+                    raise ValueError(status)
+                return result
+            k, v = branch
             n = v[bisect_right(v, (x[k], len(self.nodes))) - 1][1]
 
 
 class Analysis:
-    def __init__(self, m, limit):
+    def __init__(self, m, limit):  # type: (Matrix, int) -> None
         self.table = m
         self.report = m.check(limit)
         self.diagram = Diagram(m, limit)
@@ -106,7 +115,7 @@ class Analysis:
             "nodes": len(self.diagram.nodes),
             "order": self.diagram.order,
         }
-        self.subsumed_rules = {}
+        self.subsumed_rules: dict[str, tuple[str, ...]] = {}
         feasible = [m._full for _ in range(len(m._index))]
         for j, (_, _, _, masks) in enumerate(m._index):
             feasible[j] = 0
@@ -127,10 +136,10 @@ class Analysis:
                 )
 
     @property
-    def conflict_cores(self):
+    def conflict_cores(self):  # type: () -> list[Record]
         return [{"rules": tuple(c["rules"][:2]), "facts": c["facts"]} for c in self.conflicts]
 
-    def review(self, candidate, *, limit=50000):
+    def review(self, candidate, *, limit=50000):  # type: (Matrix, int) -> Record
         """New failures and changed outputs relative to a valid baseline."""
         require(not self.report["issues"], "Repair the baseline first")
         delta = self.table.diff(candidate, limit=limit)
@@ -143,7 +152,7 @@ class Analysis:
         }
 
     @property
-    def redundant_rules(self):
+    def redundant_rules(self):  # type: () -> list[str]
         result = []
         for i, r in enumerate(self.table._rows):
             doc = self.table.document
@@ -153,7 +162,7 @@ class Analysis:
                     result.append(r[0])
         return result
 
-    def simplify(self):
+    def simplify(self):  # type: () -> Matrix
         old = self.table.publish()
         document = old.document
         for i in reversed(range(len(document["rules"]))):
@@ -173,7 +182,7 @@ class Analysis:
         return result
 
 
-def minimum(m, facts, limit=4096):
+def minimum(m, facts, limit=4096):  # type: (Matrix, object, int) -> Record
     target = m.evaluate(facts)
     wire = m._wire(m._encode(facts))
     keys = m.partial({}).required_facts
@@ -188,7 +197,9 @@ def minimum(m, facts, limit=4096):
     raise ValueError("No sufficient facts")
 
 
-def questions(m, known, costs):
+def questions(
+    m: Matrix, known: Mapping[str, object], costs: Mapping[str, int]
+) -> tuple[str, ...]:
     require(
         set(costs) <= m._fields.keys()
         and all(type(v) is int and v > 0 for v in costs.values()),
@@ -201,15 +212,15 @@ def questions(m, known, costs):
 class Session:
     """One mutable local record. Each patch is validated before commit."""
 
-    def __init__(self, m, facts):
+    def __init__(self, m, facts):  # type: (Matrix, object) -> None
         self.matrix = m.publish()
         self._index = {col[0]: col[1:] for col in m._index}
         self._tree = [m._full] * (2 * len(m._index))
         self._pos = {k: i + len(m._index) for i, k in enumerate(self._index)}
-        self._x = {}
+        self._x: dict[str, int] = {}
         self.patch(m._wire(m._encode(facts)))
 
-    def patch(self, changes):
+    def patch(self, changes):  # type: (Mapping[str, object]) -> Result
         require(changes.keys() <= self._index.keys(), "Unknown fields")
         encoded = {k: self._index[k][0].encode(v) for k, v in changes.items()}
         pending = {k: n for k, n in encoded.items() if self._x.get(k) != n}
@@ -224,11 +235,12 @@ class Session:
         self.recomputed = tuple(pending)
         return self.evaluate()
 
-    def update(self, **changes):
+    def update(self, **changes):  # type: (**object) -> Result
         return self.patch(changes)
 
-    def evaluate(self):
+    def evaluate(self):  # type: () -> Result
         return self.matrix._value(self._tree[1])
 
-    def decide(self):
-        return self.matrix.decide(self.matrix._wire(self._x))
+    def decide(self):  # type: () -> Outcome
+        decision: Outcome = self.matrix.decide(self.matrix._wire(self._x))
+        return decision
