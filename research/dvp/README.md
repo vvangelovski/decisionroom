@@ -20,12 +20,17 @@ timeout 30 ruff format --check decisionroom research/dvp verify.py
 from research.policy.exact import Table, Row, apply
 from research.dvp.tables import optimize, certify, compare, replay
 
-old = Table("review", (("x", 3),), "first", (
-    Row("early", ((0, "==", 0),), 1),
-    Row("middle", ((0, "==", 1),), 1),
-    Row("wide", ((0, "<=", 1),), 1),
-    Row("other", (), 0),
-))
+old = Table(
+    "review",
+    (("x", 3),),
+    "first",
+    (
+        Row("early", ((0, "==", 0),), 1),
+        Row("middle", ((0, "==", 1),), 1),
+        Row("wide", ((0, "<=", 1),), 1),
+        Row("other", (), 0),
+    ),
+)
 solution = optimize(old, budget=53)
 assert certify(old, solution)
 new = apply(old, solution.winners[0])
@@ -68,6 +73,7 @@ See [route snapshots](routes.txt). Explanations show up to two ranked alternativ
 
 ```python
 from research.dvp.mutants import census, strengthen, query_census
+
 suite = strengthen(old, ((0,),))
 assert suite == ((0,), (2,))
 assert all(f.status != "surviving" for f in census(old, suite).values())

@@ -22,7 +22,7 @@ def run():
                 module.run_orders()
         n += len(blocks)
         print(path.name, len(blocks))
-    assert n == 36, n
+    assert n == 38, n
 
 
 if __name__ == "__main__":

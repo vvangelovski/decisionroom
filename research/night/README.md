@@ -25,8 +25,8 @@ export PATH=/runstate/home/tools/bin:$PATH RUFF_NUM_THREADS=1
 PYTHONHASHSEED=13 python -B -S -m research.night.replay >/tmp/night-review-a
 PYTHONHASHSEED=91 python -B -S -m research.night.replay >/tmp/night-review-b
 cmp /tmp/night-review-a /tmp/night-review-b
-cmp /tmp/night-review-a research/night/evidence.txt
-sha256sum research/night/evidence.txt
+cmp /tmp/night-review-a research/night/hardened.txt
+sha256sum research/night/hardened.txt
 python -B -S -c 'from test_matrix import TestMatrix
 from test_m40 import Features
 for name in ("test_first","test_coverage","test_unique","test_shadow"): TestMatrix(name).debug()
@@ -73,3 +73,5 @@ Each term holds an axis index, one of ==, >=, <= or >, and a literal. domain cap
 3. **Receipt error classification, lower impact.** Drop only facts from a valid receipt. Matrix.replay raises KeyError before comparison. An intact receipt replays and replacing integer 1 with True raises ValueError. Review whether the documented ValueError for content mismatch covers missing members. No incomplete receipt was accepted.
 
 The greedy gap, one representative issue and partial boundary coverage are documented limitations, not ranked engine defects. See docs/06-explain.md and docs/04-reference.md. No proposed fix was applied. Deferred checks include aggregate targets, larger domains, arbitrary expressions, external runtimes and full repository verification.
+
+The original `evidence.txt` records the pre-fix probes. CI compares against `hardened.txt` to require type-sensitive matching and a ValueError for incomplete receipts.

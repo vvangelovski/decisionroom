@@ -80,7 +80,13 @@ class Compatibility(unittest.TestCase):
             t.start()
 
             def request(
-                path, code, body=None, host="127.0.0.1:8813", origin="http://127.0.0.1:8813"
+                path,
+                code,
+                body=None,
+                host="127.0.0.1:8813",
+                origin="http://127.0.0.1:8813",
+                *,
+                length=None,
             ):
                 c = HTTPConnection(*server.server_address, timeout=3)
                 try:
@@ -92,6 +98,7 @@ class Compatibility(unittest.TestCase):
                             "Host": host,
                             "Content-Type": "application/json",
                             "Origin": origin,
+                            **({"Content-Length": str(length)} if length is not None else {}),
                         },
                     )
                     r = c.getresponse()
@@ -109,7 +116,9 @@ class Compatibility(unittest.TestCase):
                 payload = request("/maintenance", 200)
                 request("/simulate", 403, payload, origin="invalid")
                 request("/simulate", 400, b"{")
-                request("/simulate", 400, b"0" * 65537)
+                # Reject from headers before reading a body. Sending 64 KiB of
+                # unread bytes can reset the connection before the client sees 400.
+                request("/simulate", 400, b"", length=65537)
                 self.assertIn(b"receipt", request("/simulate", 200, payload))
             finally:
                 server.shutdown()

@@ -4,6 +4,7 @@ from io import StringIO
 from unittest import TestCase
 from unittest.mock import patch
 
+from . import campaign
 from .campaign import break_even, estimate, gil, guard, main, one, rotate, schedule, summarize
 from .prepare import authoring
 from .worker import threads
@@ -34,7 +35,7 @@ class Plan(TestCase):
         with self.assertRaises(NotImplementedError):
             threads("compiled", "maintenance", 5, False, False)
         with (
-            patch("research.b100.campaign.guard", side_effect=RuntimeError),
+            patch.object(campaign, "guard", side_effect=RuntimeError),
             self.assertRaises(RuntimeError),
         ):
             one(("cold", "standard", "maintenance"), 11, "default")
@@ -50,9 +51,9 @@ class Plan(TestCase):
         output = StringIO()
         with (
             patch("sys.argv", ["plan", "normalized", "maintenance"]),
-            patch("research.b100.campaign.guard"),
-            patch("research.b100.campaign.manifest", return_value={}),
-            patch("research.b100.campaign.one", side_effect=AssertionError),
+            patch.object(campaign, "guard"),
+            patch.object(campaign, "manifest", return_value={}),
+            patch.object(campaign, "one", side_effect=AssertionError),
             redirect_stdout(output),
         ):
             main()
