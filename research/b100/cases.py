@@ -1,9 +1,10 @@
 """Synthetic full inputs and an exact integer transport."""
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from itertools import product
-from collections.abc import Callable
+
 from decisionroom.examples import example
 from decisionroom.matrix import Record
 from research.policy.oracle import Facts, problems

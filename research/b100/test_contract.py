@@ -1,11 +1,13 @@
 from unittest import TestCase
+
 from decisionroom import Matrix
 from decisionroom.dmn import compatibility, export_dmn, load_dmn
 from decisionroom.examples import example
 from decisionroom.matrix import Record
 from research.policy.oracle import problems
+
 from .adapters import adapter, native, optional, parity, provenance, zen_graph
-from .cases import normalize, scale_check, scenarios, document
+from .cases import document, normalize, scale_check, scenarios
 
 
 class Contract(TestCase):

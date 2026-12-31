@@ -1,16 +1,18 @@
 """Optional bindings only after local provenance and version checks."""
 
 import json
-from pathlib import Path
-from importlib import import_module
-from importlib.metadata import distribution, PackageNotFoundError
-from types import SimpleNamespace
 from hashlib import sha256
+from importlib import import_module
+from importlib.metadata import PackageNotFoundError, distribution
+from pathlib import Path
+from types import SimpleNamespace
+
 from decisionroom import Matrix
 from decisionroom.dmn import export_dmn
 from decisionroom.matrix import Record
 from research.policy.oracle import problems
-from .cases import Row, Run, document, manual, normalize, keys, domains
+
+from .cases import Row, Run, document, domains, keys, manual, normalize
 
 native = ("python", "standard", "compiled")
 optional = (
@@ -31,6 +33,13 @@ pins = {
 
 def provenance(name: str) -> dict[str, str]:
     pin = pins.get(name, "")
+    lock = Path(__file__).with_name("zen-pin.json")
+    expected = ""
+    if name == "zen-engine" and lock.is_file():
+        data = json.loads(lock.read_text())
+        if data.get("source") and data.get("distribution") == name:
+            pin = data["version"]
+            expected = data["record_sha256"]
     result = {"name": name, "pin": pin, "status": "blocked"}
     try:
         d = distribution(name)
@@ -42,6 +51,8 @@ def provenance(name: str) -> dict[str, str]:
         license=d.metadata.get("License-Expression") or d.metadata.get("License", "unknown"),
         record=digest,
     )
+    if name == "zen-engine" and (not d.read_text("RECORD") or expected != digest):
+        return result | {"reason": "missing or mismatched reviewed RECORD"}
     if not pin or d.version != pin:
         return result | {"reason": "missing or mismatched reviewed pin"}
     return result | {"status": "unrun"}
@@ -52,7 +63,7 @@ def zen_graph(d: str) -> Record:
     inputs = [{"id": k, "name": k, "field": k} for k in keys]
     rows = []
     for i, r in enumerate(doc["rules"]):
-        cells = {k: "" for k in keys}
+        cells = dict.fromkeys(keys, "")
         for k, op, v in r["when"]:
             cells[k] = str(v) if op == "==" else f"{op} {v}"
         rows.append({**cells, "_id": str(i), "route": json.dumps(r["then"])})
