@@ -2,10 +2,34 @@
 
 import json
 import re
+import typing
+from collections.abc import Mapping
 from decimal import Decimal
 from xml.etree import ElementTree as ET
 
+from .compose import Pipeline
 from .matrix import Field, Matrix, require
+
+type Fields = Mapping[str, Mapping[str, object]]
+
+
+class Schema(typing.TypedDict):
+    fields: Fields
+    domain: str
+    version: int
+
+
+type Steps = Mapping[str, Schema]
+type Decisions = dict[str, Matrix]
+type Linked = Pipeline
+
+
+def _child(node: ET.Element, tag: str) -> ET.Element:
+    child = node.find(tag)
+    if child is None:
+        raise ValueError("Missing " + tag)
+    return child
+
 
 NS = "https://www.omg.org/spec/DMN/20191111/MODEL/"
 TYPES = {
@@ -17,15 +41,19 @@ TYPES = {
 }
 
 
-def literal(value, kind):
+def literal(value: object, kind: str) -> str:
     if kind == "date":
+        if not isinstance(value, str):
+            raise ValueError("Expected date literal")
         return 'date("' + value + '")'
     if kind == "decimal":
+        if not isinstance(value, (Decimal, int, str)):
+            raise ValueError("Expected decimal literal")
         return format(Decimal(value), "f")
     return json.dumps(value, ensure_ascii=False)
 
 
-def export_dmn(table, *, extended=False):
+def export_dmn(table, *, extended=False):  # type: (Matrix,bool) -> str
     doc = table.publish().document
     require(extended or doc["mode"] in ("first", "unique"), "Only FIRST and UNIQUE")
     kinds = {type(r["then"]) for r in doc["rules"]}
@@ -56,15 +84,16 @@ def export_dmn(table, *, extended=False):
     )
     for i, r in enumerate(doc["rules"]):
         row = ET.SubElement(grid, "rule", id=f"r{i}")
-        tests = {}
+        tests: dict[str, str] = {}
+        groups: dict[str, list[tuple[str, object]]] = {}
         for k, op, v in r["when"]:
             if extended:
-                tests.setdefault(k, []).append((op, v))
+                groups.setdefault(k, []).append((op, v))
                 continue
             require(k not in tests and op not in ("!=", "in"), "Unsupported unary test")
             tests[k] = ("" if op == "==" else op + " ") + literal(v, doc["fields"][k]["type"])
         if extended:
-            tests = {k: unary(ts, doc["fields"][k]["type"]) for k, ts in tests.items()}
+            tests = {k: unary(ts, doc["fields"][k]["type"]) for k, ts in groups.items()}
         for j, key in enumerate(doc["fields"]):
             ET.SubElement(
                 ET.SubElement(row, "inputEntry", id=f"in{i}_{j}"), "text"
@@ -75,7 +104,7 @@ def export_dmn(table, *, extended=False):
     return ET.tostring(root, encoding="unicode")
 
 
-def parse_value(token, kind):
+def parse_value(token: str, kind: str) -> object:
     if kind == "date":
         require(re.fullmatch(r'date\("\d{4}-\d\d-\d\d"\)', token), "Expected date literal")
         return token[6:-2]
@@ -89,7 +118,7 @@ def parse_value(token, kind):
     return value
 
 
-def load_dmn(text, *, fields, domain, version, extended=False):
+def load_dmn(text, *, fields, domain, version, extended=False):  # type: (str, Fields,str,int,bool) -> Matrix
     require(
         type(text) is str and len(text) <= 262144 and "<!" not in text,
         "Use plain XML under 256 KiB",
@@ -141,21 +170,18 @@ def load_dmn(text, *, fields, domain, version, extended=False):
     else:
         require(mode in ("FIRST", "UNIQUE"), "Unsupported hit policy")
 
-    def token(element):
+    def token(element: ET.Element) -> str:
         require(len(element) == 1 and element[0].tag == "text", "Expected a single literal")
         return (element[0].text or "").strip()
 
-    names = []
+    names: dict[str, str] = {}
     for col in grid.findall("input"):
         require(len(col) == 1, "Expected input expression")
         key = token(col[0])
-        require(
-            key in fields
-            and key not in names
-            and col[0].get("typeRef") == TYPES[Field.build(fields[key]).kind],
-            "Schema mismatch",
-        )
-        names.append(key)
+        require(key in fields and key not in names, "Schema mismatch")
+        kind = Field.build(fields[key]).kind
+        require(col[0].get("typeRef") == TYPES[kind], "Schema mismatch")
+        names[key] = kind
     outputs = grid.findall("output")
     require(
         set(names) == set(fields)
@@ -175,13 +201,14 @@ def load_dmn(text, *, fields, domain, version, extended=False):
             if t == "-":
                 continue
             if extended:
-                tests.extend(parse_unary(key, t, fields[key]["type"]))
+                tests.extend(parse_unary(key, t, names[key]))
                 continue
             match = re.fullmatch(r"(>=|<=|>|<)?\s*(.+)", t)
-            require(match, "Bad unary test")
-            tests.append([key, match[1] or "==", parse_value(match[2], fields[key]["type"])])
+            if match is None:
+                raise ValueError("Bad unary test")
+            tests.append([key, match[1] or "==", parse_value(match[2], names[key])])
         output = parse_value(
-            token(r.find("outputEntry")),
+            token(_child(r, "outputEntry")),
             "category" if outputs[0].get("typeRef") == "string" else "integer",
         )
         rows.append({"name": r.get("id", f"row{i}"), "when": tests, "then": output})
@@ -196,10 +223,12 @@ def load_dmn(text, *, fields, domain, version, extended=False):
     ).publish()
 
 
-def unary(tests, kind):
+def unary(tests: list[tuple[str, object]], kind: str) -> str:
     if len(tests) == 1:
         op, v = tests[0]
         if op == "in":
+            if not isinstance(v, list):
+                raise ValueError("Expected list")
             return ", ".join(literal(x, kind) for x in v)
         if op == "!=":
             return f"not({literal(v, kind)})"
@@ -218,7 +247,7 @@ def unary(tests, kind):
     )
 
 
-def parse_unary(key, t, kind):
+def parse_unary(key: str, t: str, kind: str) -> list[list[object]]:
     if t.startswith("not(") and t.endswith(")"):
         return [[key, "!=", parse_value(t[4:-1], kind)]]
     if t[0:1] in ("(", "[") and t[-1:] in (")", "]") and ".." in t:
@@ -231,11 +260,12 @@ def parse_unary(key, t, kind):
     if len(parts) > 1:
         return [[key, "in", [parse_value(v.strip(), kind) for v in parts]]]
     match = re.fullmatch(r"(>=|<=|>|<)?\s*(.+)", t)
-    require(match, "Bad test")
+    if match is None:
+        raise ValueError("Bad test")
     return [[key, match[1] or "==", parse_value(match[2], kind)]]
 
 
-def compatibility(text, **schema):
+def compatibility(text, **schema):  # type: (str, **typing.Unpack[Schema]) -> dict[str,object]
     try:
         policy = load_dmn(text, extended=True, **schema)
         return {
@@ -248,7 +278,7 @@ def compatibility(text, **schema):
         return {"supported": False, "issues": [str(exc)], "differences": []}
 
 
-def export_context(**outputs):
+def export_context(**outputs):  # type: (**Matrix) -> str
     """Combine identical condition grids into one multi-output decision."""
     require(outputs and all(k.isidentifier() for k in outputs), "Name each output")
     root = None
@@ -263,23 +293,25 @@ def export_context(**outputs):
         template = sig
         item = ET.fromstring(export_dmn(m, extended=True))
         grid = item[0][0]
-        node = grid.find("{*}output")
+        node = _child(grid, "{*}output")
         node.set("name", name)
         node.set("label", name)
         node.set("id", "output_" + name)
         for j, r in enumerate(grid.findall("{*}rule")):
-            r.find("{*}outputEntry").set("id", f"cell{j}_{name}")
+            _child(r, "{*}outputEntry").set("id", f"cell{j}_{name}")
         if root is None:
             root = item
         else:
             base = root[0][0]
             base.insert(len(base) - len(base.findall("{*}rule")), node)
             for a, b in zip(base.findall("{*}rule"), grid.findall("{*}rule"), strict=True):
-                a.append(b.find("{*}outputEntry"))
+                a.append(_child(b, "{*}outputEntry"))
+    if root is None:
+        raise ValueError("Name each output")
     return ET.tostring(root, encoding="unicode")
 
 
-def load_context(text, **schema):
+def load_context(text, **schema):  # type: (str, **typing.Unpack[Schema]) -> Decisions
     require(type(text) is str and len(text) <= 262144 and "<!" not in text, "Invalid context")
     from copy import deepcopy
 
@@ -288,7 +320,7 @@ def load_context(text, **schema):
     except ET.ParseError as exc:
         raise ValueError("Malformed XML") from exc
     require(len(root) == 1 and len(root[0]) == 1, "One context table required")
-    result = {}
+    result: Decisions = {}
     outputs = root[0][0].findall("{*}output")
     require(0 < len(outputs) <= 32, "Expected 1–32 outputs")
     for i, node in enumerate(outputs):
@@ -312,32 +344,31 @@ def load_context(text, **schema):
     return result
 
 
-def export_pipeline(pipeline):
+def export_pipeline(pipeline):  # type: (Linked) -> str
     """Linked decision tables in dependency order, using local references."""
     root = ET.Element(
         f"{{{NS}}}definitions", id="model", name="Model", namespace="urn:decisionroom"
     )
-    refs = {}
+    refs: dict[str, str] = {}
     for i, (name, m) in enumerate(pipeline.steps.items()):
         require(name.isidentifier(), "Use identifier step names")
         dec = ET.fromstring(export_dmn(m, extended=True))[0]
         for node in dec.iter():
             if "id" in node.attrib:
-                node.set("id", f"s{i}_" + node.get("id"))
+                node.set("id", f"s{i}_" + node.attrib["id"])
         dec.set("name", name)
         for source, target in pipeline.diagram():
             if target == name:
                 req = ET.Element(f"{{{NS}}}informationRequirement")
                 ET.SubElement(req, f"{{{NS}}}requiredDecision", href="#" + refs[source])
                 dec.insert(len(dec) - 1, req)
-        refs[name] = dec.get("id")
+        refs[name] = dec.attrib["id"]
         root.append(dec)
     return ET.tostring(root, encoding="unicode")
 
 
 def load_pipeline(text, schemas):
-    from .compose import Pipeline
-
+    # type: (str,Steps) -> Linked
     require(type(text) is str and len(text) <= 262144 and "<!" not in text, "Invalid model")
     try:
         root = ET.fromstring(text)
@@ -345,9 +376,9 @@ def load_pipeline(text, schemas):
         raise ValueError("Malformed XML") from exc
     ns = "{" + NS + "}"
     require(root.tag == ns + "definitions" and 1 <= len(root) <= 32, "Expected 1–32 decisions")
-    refs = {}
-    steps = {}
-    links = set()
+    refs: dict[str, str] = {}
+    steps: Decisions = {}
+    links: set[tuple[str, str]] = set()
     for dec in root:
         key = dec.get("name", "")
         uid = dec.get("id", "")
@@ -369,8 +400,9 @@ def load_pipeline(text, schemas):
                 and not len(req[0]),
                 "Expected local dependency",
             )
-            src = refs.get(req[0].get("href"))
-            require(src and (src, key) not in links, "Unknown or duplicate dependency")
+            src = refs.get(req[0].get("href", ""))
+            if not src or (src, key) in links:
+                raise ValueError("Unknown or duplicate dependency")
             links.add((src, key))
             dec.remove(req)
         model = ET.Element(root.tag, root.attrib)

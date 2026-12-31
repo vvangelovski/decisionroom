@@ -1,0 +1,19 @@
+Seed suite 6 cases. y == 1 mutant survives but fails at (1,2). Two tied one-edit policies.
+Risk changed on 2 of 6 inputs.
+  x=1, exempt=0  0 → 1
+  x=1, exempt=1  0 → 1
+Block changed on 1 of 6 inputs.
+  x=1, exempt=0  0 → 1
+x >= 2 contradicts x <= 1. Late is feasible but shadowed. UNIQUE pairs {('risk', 'default'): (1,), ('risk', 'late'): (1,), ('default', 'late'): (1,)}
+Nearest 300 vs least distance 011. Adjacent transitions 9 missing an endpoint 6 ((1, 0, 1), (1, 1, 1))
+Jan 6 correction changed on 1 of 9 inputs.
+  January day=2, x=1  0 → 1
+110  greedy ['zero', 'one', 'default'] exact broad + default, 53 candidates
+Six finite studies complete. Separate open probes follow.
+Type probe. Expected integer 1 only. Boolean True observed:
+verify_cases failures []
+Release accepts True
+nearest finds destination True
+alternatives count 1
+Integer 0 versus False failures []
+Missing facts. Expected ValueError. Observed KeyError 'facts'

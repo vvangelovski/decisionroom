@@ -1,31 +1,42 @@
 """Bounded symbolic reasoning over finite, ordered fact domains."""
 
 from bisect import bisect_right
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from math import prod
+from typing import TYPE_CHECKING
 
 from .compat import MISSING
-from .matrix import require
+from .matrix import Matrix, PathCost, Record, Result, _same_result, require
+
+if TYPE_CHECKING:
+    type _Outcomes = frozenset[Result]
+    type _Regions = tuple[Record, ...]
+else:
+    _Outcomes = frozenset
+    _Regions = tuple
+
+type Counts = dict[tuple[int, int], tuple[int, tuple[int, ...]]]
 
 
 @dataclass(frozen=True)
 class Partial:
-    possible_outcomes: frozenset
+    possible_outcomes: _Outcomes
     required_facts: tuple[str, ...]
 
     @property
-    def next_question(self):
+    def next_question(self):  # type: () -> str | None
         return next(iter(self.required_facts), None)
 
     @property
-    def value(self):
+    def value(self):  # type: () -> object
         return (
             next(iter(self.possible_outcomes)) if len(self.possible_outcomes) == 1 else MISSING
         )
 
 
-def suffix(m):
+def suffix(m: Matrix) -> list[int]:
     remaining = [m._full]
     for _, _, _, masks in reversed(m._index):
         fixed = remaining[-1]
@@ -35,31 +46,32 @@ def suffix(m):
     return remaining[::-1]
 
 
-def prune(m, active, rest):
+def prune(m: Matrix, active: int, rest: int) -> int:
     certain = active & rest
     if m._mode == "first" and certain:
         return active & (((certain & -certain) << 1) - 1)
     return active
 
 
-def partial(m, facts, limit):
+def partial(m: Matrix, facts: Mapping[str, object], limit: int) -> Partial:
     require(set(facts) <= m._fields.keys(), "Unknown facts")
     fixed = m._full
     for k, f, edges, masks in m._index:
         if facts.get(k, MISSING) is not MISSING:
             fixed &= masks[bisect_right(edges, f.encode(facts[k])) - 1]
     rest = suffix(m)
-    nodes = {}
-    needed = set()
-    outputs = set()
+    nodes: dict[tuple[object, ...], int] = {}
+    needed: set[str] = set()
+    outputs: set[Result] = set()
     visits = 0
     work = 0
 
     @cache
-    def visit(i, mask):
+    def visit(i: int, mask: int) -> int:
         nonlocal visits, work
         visits += 1
         require(visits <= limit, "Partial decision budget exceeded")
+        key: tuple[object, ...]
         if i == len(m._index):
             v = m._value(mask)
             outputs.add(v)
@@ -80,7 +92,7 @@ def partial(m, facts, limit):
     return Partial(frozenset(outputs), tuple(k for k in m._fields if k in needed))
 
 
-def outcome(m, mask):
+def outcome(m: Matrix, mask: int) -> tuple[str, Result | None]:
     if not mask:
         return "gap", None
     if m._mode == "unique" and mask.bit_count() != 1:
@@ -92,19 +104,19 @@ def outcome(m, mask):
 class Difference:
     total: int
     changed: int
-    regions: tuple
+    regions: _Regions
     states: int
 
     @property
-    def equivalent(self):
+    def equivalent(self):  # type: () -> bool
         return self.changed == 0
 
-    def prove_equivalent(self):
+    def prove_equivalent(self):  # type: () -> bool
         require(self.equivalent, f"Different outcomes at {self.counterexamples[:1]}")
         return True
 
     @property
-    def new_conflicts(self):
+    def new_conflicts(self):  # type: () -> tuple[Record, ...]
         return tuple(
             r
             for r in self.regions
@@ -112,21 +124,21 @@ class Difference:
         )
 
     @property
-    def counterexamples(self):
+    def counterexamples(self):  # type: () -> tuple[Record, ...]
         return tuple(r["witness"] for r in self.regions)
 
 
-def difference(a, b, limit):
+def difference(a: Matrix, b: Matrix, limit: int) -> Difference:
     require(a._fields == b._fields, "Incompatible schemas")
     left, right = suffix(a), suffix(b)
-    states = {(a._full, b._full): (1, ())}
+    states: Counts = {(a._full, b._full): (1, ())}
     visits = 1
     work = 0
     for i, ((_, f, edges, masks), (_, _, other, values)) in enumerate(
         zip(a._index, b._index, strict=True), 1
     ):
         cuts = sorted(set(edges) | set(other) | {f.high + 1})
-        nxt = {}
+        nxt: Counts = {}
         work += len(states) * (len(cuts) - 1)
         require(work <= 5000000, "Comparison work budget exceeded")
         for lo, hi in zip(cuts[:-1], cuts[1:], strict=True):
@@ -139,7 +151,7 @@ def difference(a, b, limit):
                 require(visits + len(nxt) <= limit, "Comparison state budget exceeded")
         states = nxt
         visits += len(states)
-    regions = []
+    regions: list[Record] = []
     for (x, y), (size, path) in states.items():
         old, new = outcome(a, x), outcome(b, y)
         if old != new:
@@ -159,7 +171,16 @@ def difference(a, b, limit):
     )
 
 
-def alternatives(m, facts, target, locked, costs, directions, count, limit):
+def alternatives(
+    m: Matrix,
+    facts: object,
+    target: object,
+    locked: Iterable[str],
+    costs: Mapping[str, int],
+    directions: Mapping[str, str],
+    count: int,
+    limit: int,
+) -> list[Record]:
     old = m._encode(facts)
     locked = set(locked)
     require(type(count) is int and 1 <= count <= 50, "Request 1–50 alternatives")
@@ -175,11 +196,11 @@ def alternatives(m, facts, target, locked, costs, directions, count, limit):
         "Invalid direction",
     )
     rest = suffix(m)
-    states = {m._full: [(0, 0, ())]}
+    states: dict[int, list[PathCost]] = {m._full: [(0, 0, ())]}
     visits = 1
     work = 0
     for i, (k, f, edges, masks) in enumerate(m._index):
-        nxt = {}
+        nxt: dict[int, list[PathCost]] = {}
         choices = []
         origin = old[k]
         for j, (lo, mask) in enumerate(zip(edges, masks, strict=True)):
@@ -191,7 +212,9 @@ def alternatives(m, facts, target, locked, costs, directions, count, limit):
             if lo > hi:
                 continue
             pivot = min(max(origin, lo), hi)
-            candidates = range(max(lo, pivot - count + 1), min(hi, pivot + count - 1) + 1)
+            candidates: Iterable[int] = range(
+                max(lo, pivot - count + 1), min(hi, pivot + count - 1) + 1
+            )
             if f.kind == "category":
                 candidates = sorted(set(range(lo, min(lo + count, hi + 1))) | {pivot})
             for n in candidates:
@@ -214,7 +237,10 @@ def alternatives(m, facts, target, locked, costs, directions, count, limit):
     results = []
     before = m._wire(old)
     winners = sorted(
-        p for mask, paths in states.items() if outcome(m, mask) == ("ok", target) for p in paths
+        p
+        for mask, paths in states.items()
+        if _same_result(outcome(m, mask), ("ok", target))
+        for p in paths
     )
     for cost, num, path in winners[:count]:
         x = m._wire(dict(zip(old, path, strict=True)))

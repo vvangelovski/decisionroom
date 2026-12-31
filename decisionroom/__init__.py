@@ -3,7 +3,7 @@
 import json
 from dataclasses import asdict, dataclass, fields, is_dataclass
 from enum import StrEnum
-from typing import get_type_hints
+from typing import TYPE_CHECKING, get_type_hints
 
 from .compat import MISSING as MISSING
 from .compose import Pipeline as Pipeline
@@ -15,6 +15,10 @@ from .matrix import Outcome as Outcome
 from .tables import Rule, Table, receipt, verify
 
 type Evidence = dict[str, object]
+if TYPE_CHECKING:
+    type _Payload = dict[str, object]
+else:
+    _Payload = dict
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +29,8 @@ class Decision[R: StrEnum]:
 
     @property
     def evidence(self) -> Evidence:
-        return json.loads(self._json)
+        data: Evidence = json.loads(self._json)
+        return data
 
     def explain(self) -> str:
         d = self.evidence
@@ -48,7 +53,7 @@ class Case[R: StrEnum]:
     until: int | None = None
 
 
-def canonical(data) -> str:
+def canonical(data: object) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -63,10 +68,12 @@ class Policy[F, R: StrEnum]:
     stop: int
     cases: tuple[Case[R], ...]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         errors = []
         if not self.domain or type(self.version) is not int or self.version < 1:
             errors.append(ValueError("Expected a domain and a positive integer version"))
+        if not is_dataclass(self.facts):
+            raise TypeError("must be called with a dataclass type or instance")
         if {x.name for x in fields(self.facts)} != {
             self.metric,
             self.flag,
@@ -116,7 +123,7 @@ class Policy[F, R: StrEnum]:
             raise TypeError(f"Expected {self.facts.__name__}")
         return self.from_dict(asdict(facts))
 
-    def from_dict(self, values: dict) -> Decision[R]:
+    def from_dict(self, values: _Payload) -> Decision[R]:
         try:
             data = receipt(self.table, values)
         except ValueError as e:
@@ -125,10 +132,13 @@ class Policy[F, R: StrEnum]:
             ) from e
         return Decision(self.routes(data["route"]), data["rule"], canonical(data))
 
-    def replay(self, evidence: dict) -> Decision[R]:
+    def replay(self, evidence: _Payload) -> Decision[R]:
         if not verify(evidence):
             raise ValueError("Invalid decision evidence")
-        original = self.from_dict(evidence["facts"])
+        facts = evidence["facts"]
+        if not isinstance(facts, dict):
+            raise ValueError("Invalid decision evidence")
+        original = self.from_dict(facts)
         if original._json != canonical(evidence):
             raise ValueError("Receipt does not match the pinned policy")
         return original

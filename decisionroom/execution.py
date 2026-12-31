@@ -1,17 +1,33 @@
 """Specialize validation and mask intersection for small, frequently used schemas."""
 
+import collections.abc as abc
 import sys
 from bisect import bisect_right
 from functools import lru_cache
 from itertools import batched
+from typing import Protocol, runtime_checkable
 
-from .matrix import Matrix, require
+from .matrix import Matrix, Record, Result, require
 
 
-def compile_plan(table):
+@runtime_checkable
+class Evaluator(Protocol):
+    def __call__(self, row: object) -> Result: ...
+
+
+evaluate_worker: Evaluator
+type Rows = abc.Iterable[object]
+type Outputs = abc.Iterator[Result]
+
+
+def compile_plan(table: Matrix) -> Evaluator:
     # Only integer positions enter the template. All field names, values and policy
     # definitions stay in the closure environment, including arbitrary user strings.
-    env = {"bisect": bisect_right, "slow": table.evaluate, "resolve": table._value}
+    env: dict[str, object] = {
+        "bisect": bisect_right,
+        "slow": table.evaluate,
+        "resolve": table._value,
+    }
     lines = [
         "def evaluate(row):",
         f"    if type(row) is not dict or len(row)!={len(table._index)}:return slow(row)",
@@ -25,10 +41,10 @@ def compile_plan(table):
             for j, (edge, mask) in enumerate(zip(edges, masks, strict=True))
             if j == 0 or masks[j - 1] != mask
         ]
-        edges, masks = zip(*reduced, strict=True)
+        edges, packed = zip(*reduced, strict=True)
         env[f"k{i}"] = name
         env[f"edges{i}"] = edges
-        env[f"masks{i}"] = masks
+        env[f"masks{i}"] = packed
         env[f"encode{i}"] = (
             lru_cache(maxsize=2048, typed=True)(field.encode)
             if field.kind == "date"
@@ -37,14 +53,14 @@ def compile_plan(table):
         lines.append(f"        v=row[k{i}]")
         if field.kind == "category":
             env[f"lookup{i}"] = {
-                choice: masks[bisect_right(edges, j) - 1]
+                choice: packed[bisect_right(edges, j) - 1]
                 for j, choice in enumerate(field.choices)
             }
             lines.append(f"        bits &= lookup{i}[v]")
             continue
         if field.kind == "date" and field.high - field.low < 8000:
             env[f"lookup{i}"] = {
-                field.wire(v): masks[bisect_right(edges, v) - 1]
+                field.wire(v): packed[bisect_right(edges, v) - 1]
                 for v in range(field.low, field.high + 1)
             }
             lines.append(f"        bits &= lookup{i}[v]")
@@ -89,24 +105,27 @@ def compile_plan(table):
         ]
         lines[-1] = "    return answers[bits]"
     exec(compile("\n".join(lines), "<decisionroom-plan>", "exec"), env)
-    return env["evaluate"]
+    evaluator: object = env["evaluate"]
+    if not isinstance(evaluator, Evaluator):
+        raise TypeError("Expected compiled evaluator")
+    return evaluator
 
 
-def setup_worker(doc):
+def setup_worker(doc: Record) -> None:
     global evaluate_worker
     evaluate_worker = Matrix(doc).compiled().evaluate
 
 
-def worker(rows):
+def worker(rows: Rows) -> list[Result]:
     return list(map(evaluate_worker, rows))
 
 
 class Compiled:
-    def __init__(self, table):
+    def __init__(self, table):  # type: (Matrix) -> None
         self._table = Matrix(table.document).publish()
         self.evaluate = compile_plan(self._table)
 
-    def batch(self, records, *, workers=1, chunk_size=4096, backend="auto"):
+    def batch(self, records, *, workers=1, chunk_size=4096, backend="auto"):  # type: (Rows,int,int,str) -> Outputs
         """Ordered, bounded submission. Process inputs must be pickleable."""
         require(
             workers >= 1 and chunk_size > 0 and backend in ("auto", "threads", "processes"),
@@ -116,7 +135,9 @@ class Compiled:
             yield from map(self.evaluate, records)
             return
         from collections import deque
-        from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+        from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
+
+        executor: Executor
         from multiprocessing import get_context
 
         if backend == "auto":
@@ -134,12 +155,12 @@ class Compiled:
         else:
             executor = ThreadPoolExecutor(max_workers=workers)
 
-            def run(rows):
+            def run(rows: Rows) -> list[Result]:
                 return list(map(self.evaluate, rows))
 
             fn = run
         with executor as pool:
-            pending = deque()
+            pending: deque[Future[list[Result]]] = deque()
             for block in batched(records, chunk_size):
                 pending.append(pool.submit(fn, block))
                 if len(pending) >= 2 * workers:

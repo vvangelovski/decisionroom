@@ -31,6 +31,37 @@ jobs:
       - if: matrix.python == '3.15t'
         run: python -S -c "import sys; assert not sys._is_gil_enabled()"
 
+  research:
+    name: M40 research replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compare independent replays with checked-in evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          for study in m40 night policy dvp; do
+            expected="research/$study/evidence.txt"
+            seeds="11 73"
+            if [[ "$study" == night ]]; then
+              expected="research/night/hardened.txt"
+              seeds="13 91"
+            fi
+            for seed in $seeds; do
+              output="$RUNNER_TEMP/$study-$seed"
+              PYTHONHASHSEED="$seed" timeout 60 python -B -S -m "research.$study.replay" > "$output"
+              diff -u "$expected" "$output"
+            done
+          done
+      - name: Check untimed benchmark contracts without dispatching trials
+        run: python -B -S -m unittest research.b100.test_contract research.b100.test_plan
+
   quality:
     name: Ruff, types, tests and coverage
     runs-on: ubuntu-latest
@@ -43,7 +74,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check --output-format=github .
       - run: ruff format --check .
-      - run: python -m mypy decisionroom
+      - run: python -m mypy --strict decisionroom
       - run: python typing_checks.py
       - run: python -m coverage run --branch --source=decisionroom -m pytest -q
       - run: python -m coverage report --fail-under=98 --precision=2

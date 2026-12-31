@@ -5,13 +5,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from .examples import cases, example
-from .matrix import Matrix
+from .matrix import Matrix, Record
 
 
-def simulate(payload):
+def simulate(payload: Record) -> dict[str, object]:
     m = Matrix(payload["draft"])
     report = m.check()
-    result = {"report": report}
+    result: dict[str, object] = {"report": report}
     if report["issues"]:
         return result
     out = m.decide(payload["facts"])
@@ -34,7 +34,7 @@ def simulate(payload):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, data, kind="application/json", code=200):
+    def send(self, data: object, kind: str = "application/json", code: int = 200) -> None:
         if self.headers.get("Host") != "127.0.0.1:8813":
             self.send_error(403)
             return
@@ -49,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         if self.path == "/":
             self.send(Path(__file__).with_name("studio.html").read_bytes(), "text/html")
         elif self.path == "/icon.svg":
@@ -60,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         if (
             self.path != "/simulate"
             or self.headers.get("Origin") != "http://127.0.0.1:8813"
@@ -84,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send({"error": str(e)}, code=400)
 
 
-def serve():
+def serve() -> None:
     print("Open http://127.0.0.1:8813/")
     HTTPServer(("127.0.0.1", 8813), Handler).serve_forever()
 

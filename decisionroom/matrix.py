@@ -1,5 +1,6 @@
 """Finite typed decision tables. Wire decimals and dates are strings."""
 
+import collections.abc as abc
 import json
 from bisect import bisect_right
 from collections.abc import Mapping
@@ -8,17 +9,67 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from math import prod
 from operator import eq, ge, gt, le, lt, ne
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from . import analysis, batch, execution, reason, testing
+
+    type _Snapshot = batch.Snapshot
+    type _Compiled = execution.Compiled
+    type _Document = Record
+    type _Collected = tuple[str | int, ...]
+
+    type _Partial = analysis.Partial
+    type _Difference = analysis.Difference
+    type _Analysis = reason.Analysis
+    type _Session = reason.Session
+    type _Suite = testing.Suite
+
+else:
+    # Preserve the original runtime annotations in the published signature index.
+    _Document = dict
+    _Collected = tuple
+
+type Result = str | int | tuple[str | int, ...]
+type Record = dict[str, Any]
+type PathCost = tuple[int, int, tuple[int, ...]]
+type Row = tuple[
+    str,
+    tuple[tuple[str, abc.Callable[[int, Any], bool], int | tuple[int, ...]], ...],
+    str | int,
+]
+
 
 OPS = {"==": eq, "!=": ne, ">": gt, ">=": ge, "<": lt, "<=": le, "in": lambda x, y: x in y}
 MODES = ("unique", "first", "collect", "sum", "min", "max", "count")
 
 
-def require(ok, message):
+def require(ok: object, message: str) -> None:
     if not ok:
         raise ValueError(message)
 
 
-def dump(value):
+def _same_result(actual: object, expected: object) -> bool:
+    """Compare scalar outputs and ordered collect results without numeric coercion."""
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(actual, tuple) and isinstance(expected, tuple):
+        return len(actual) == len(expected) and all(
+            _same_result(a, b) for a, b in zip(actual, expected, strict=True)
+        )
+    return actual == expected
+
+
+def _sum_scores(values: abc.Iterable[str | int]) -> int:
+    total = 0
+    for value in values:
+        if type(value) is not int:
+            raise ValueError("Use integer scores for numeric aggregation")
+        total += value
+    return total
+
+
+def dump(value: object) -> str:
     return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
 
 
@@ -27,11 +78,11 @@ class Field:
     kind: str
     low: int = 0
     high: int = 1
-    choices: tuple = ()
+    choices: tuple[str, ...] = ()
     scale: int = 2
 
     @classmethod
-    def build(cls, spec):
+    def build(cls, spec: Mapping[str, Any]) -> "Field":
         k = spec["type"]
         keys = {"type"}
         if k == "boolean":
@@ -61,7 +112,7 @@ class Field:
         require(set(spec) == keys, "Check field attributes")
         return field
 
-    def number(self, x):
+    def number(self, x: Any) -> int:
         match self.kind:
             case "category":
                 return self.choices.index(x)
@@ -69,14 +120,16 @@ class Field:
                 require(type(x) is bool, "Expected boolean")
                 return int(x)
             case "integer":
-                require(type(x) is int, "Expected integer")
+                if type(x) is not int:
+                    raise ValueError("Expected integer")
                 return x
             case "date":
                 if type(x) is str:
-                    d = date.fromisoformat(x)
-                    require(d.isoformat() == x, "Use YYYY-MM-DD")
-                    return d.toordinal()
-                require(type(x) is date, "Expected date")
+                    day = date.fromisoformat(x)
+                    require(day.isoformat() == x, "Use YYYY-MM-DD")
+                    return day.toordinal()
+                if type(x) is not date:
+                    raise ValueError("Expected date")
                 return x.toordinal()
             case "decimal":
                 require(type(x) in (str, Decimal), "Use Decimal or a decimal string")
@@ -84,21 +137,25 @@ class Field:
                     d = Decimal(x)
                 except InvalidOperation as e:
                     raise ValueError("Invalid decimal") from e
+                exponent = d.as_tuple().exponent
                 require(
                     d.is_finite()
-                    and -self.scale <= d.as_tuple().exponent
+                    and isinstance(exponent, int)
+                    and -self.scale <= exponent
                     and d.adjusted() < 18,
                     "Invalid precision or scale",
                 )
                 numerator, denominator = d.as_integer_ratio()
-                return numerator * 10**self.scale // denominator
+                factor: int = 10**self.scale
+                return numerator * factor // denominator
+        raise ValueError("Unknown field type")
 
-    def encode(self, x):
+    def encode(self, x: Any) -> int:
         n = self.number(x)
         require(self.low <= n <= self.high, "Value outside domain")
         return n
 
-    def wire(self, n):
+    def wire(self, n: int) -> str | int:
         match self.kind:
             case "category":
                 return self.choices[n]
@@ -117,29 +174,30 @@ class Field:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    value: str | int | tuple
+    value: str | int | _Collected
     matches: tuple[str, ...]
     selected: tuple[str, ...]
     _receipt: str
 
     @property
-    def evidence(self):
-        return json.loads(self._receipt)
+    def evidence(self):  # type: () -> Record
+        data: Record = json.loads(self._receipt)
+        return data
 
-    def explain(self):
+    def explain(self):  # type: () -> str
         return f"Matched {', '.join(self.matches)}. Applied {', '.join(self.selected)} → {self.value}"
 
-    def _context(self):
+    def _context(self):  # type: () -> tuple[Matrix, Record]
         receipt = self.evidence
         return Matrix(receipt["policy"]), receipt["facts"]
 
-    def replay(self):
+    def replay(self):  # type: () -> Outcome
         return self._context()[0].replay(self.evidence)
 
-    def why(self):
+    def why(self):  # type: () -> str
         return self.explain()
 
-    def why_not(self, target):
+    def why_not(self, target):  # type: (object) -> list[Record]
         m, f = self._context()
         x = m._encode(f)
         return [
@@ -149,32 +207,32 @@ class Outcome:
                 "selected": name in self.selected,
             }
             for name, tests, v in m._rows
-            if v == target
+            if _same_result(v, target)
         ]
 
-    def how_to(self, target, **options):
+    def how_to(self, target, **options):  # type: (object, **Any) -> list[Record]
         m, f = self._context()
         return m.alternatives(f, target, **options)
 
     @property
-    def minimal_evidence(self):
+    def minimal_evidence(self):  # type: () -> Record
         from .reason import minimum
 
         return minimum(*self._context())
 
     @property
-    def relevant_facts(self):
+    def relevant_facts(self):  # type: () -> tuple[str, ...]
         return tuple(self.minimal_evidence)
 
     @property
-    def irrelevant_facts(self):
+    def irrelevant_facts(self):  # type: () -> tuple[str, ...]
         return tuple(k for k in self.evidence["facts"] if k not in self.relevant_facts)
 
 
 class Matrix:
     """All tests in one row are conjunctive. Rows are evaluated in document order."""
 
-    def __init__(self, document: dict) -> None:
+    def __init__(self, document: _Document) -> None:
         self._json = dump(document)
         doc = json.loads(self._json)
         require(
@@ -197,7 +255,7 @@ class Matrix:
         require(all(k.isidentifier() for k in self._fields), "Invalid field name")
         cuts = {k: {f.low} for k, f in self._fields.items()}
         names = set()
-        rows = []
+        rows: list[Row] = []
         require(
             type(doc["rules"]) is list and 1 <= len(doc["rules"]) <= 256, "Expected 1–256 rows"
         )
@@ -244,28 +302,29 @@ class Matrix:
         self._index = []
         self._full = (1 << len(rows)) - 1
         for (name, field), edges in zip(self._fields.items(), self._cuts, strict=True):
-            tests = [
+            indexed = [
                 (1 << i, op, v)
                 for i, (_, conditions, _) in enumerate(rows)
                 for k, op, v in conditions
                 if k == name
             ]
-            require(len(edges) * len(tests) <= 500000, "Field index budget exceeded")
+            require(len(edges) * len(indexed) <= 500000, "Field index budget exceeded")
             masks = []
             for n in edges:
                 mask = self._full
-                for bit, op, v in tests:
+                for bit, op, v in indexed:
                     if not op(n, v):
                         mask &= ~bit
                 masks.append(mask)
             self._index.append((name, field, edges, masks))
 
     @property
-    def document(self):
-        return json.loads(self._json)
+    def document(self):  # type: () -> Record
+        data: Record = json.loads(self._json)
+        return data
 
-    def _encode(self, facts):
-        if type(facts) is not dict and is_dataclass(facts):
+    def _encode(self, facts: Any) -> dict[str, int]:
+        if type(facts) is not dict and is_dataclass(facts) and not isinstance(facts, type):
             facts = asdict(facts)
         require(
             isinstance(facts, Mapping) and facts.keys() == self._fields.keys(),
@@ -279,15 +338,16 @@ class Matrix:
                 raise ValueError(f"{k} · {e}") from e
         return numbers
 
-    def _wire(self, x):
+    def _wire(self, x: Mapping[str, int]) -> dict[str, Any]:
         return {k: f.wire(x[k]) for k, f in self._fields.items()}
 
-    def _hits(self, x):
+    def _hits(self, x):  # type: (Mapping[str, int]) -> list[Row]
         return [r for r in self._rows if all(op(x[k], v) for k, op, v in r[1])]
 
     def _states(self, limit, original=None, locked=()):
+        # type: (int, Mapping[str, int] | None, abc.Container[str]) -> tuple[dict[int, PathCost], int]
         """Merge equivalent prefixes. Preserve the cheapest witness per residual mask."""
-        states = {self._full: (0, 0, ())}
+        states: dict[int, PathCost] = {self._full: (0, 0, ())}
         visited = 1
         work = 0
         suffix = [self._full]
@@ -297,8 +357,8 @@ class Matrix:
                 always &= mask
             suffix.append(always)
         for i, (k, f, edges, masks) in enumerate(self._index):
-            nxt = {}
-            options = {}
+            nxt: dict[int, PathCost] = {}
+            options: dict[int, tuple[int, int, int]] = {}
             old = original[k] if original is not None else f.low
             for j, (lo, m) in enumerate(zip(edges, masks, strict=True)):
                 hi = edges[j + 1] - 1 if j + 1 < len(edges) else f.high
@@ -326,7 +386,7 @@ class Matrix:
             visited += len(states)
         return states, visited
 
-    def check(self, limit=50000):
+    def check(self, limit=50000):  # type: (int) -> Record
         states, visited = self._states(limit)
         seen = 0
         issues = {}
@@ -354,6 +414,7 @@ class Matrix:
         }
 
     def nearest(self, facts, target, *, locked=(), limit=50000):
+        # type: (object, object, abc.Iterable[str], int) -> Record | None
         old = self._encode(facts)
         locked = set(locked)
         require(locked <= self._fields.keys(), "Unknown locked field")
@@ -364,7 +425,7 @@ class Matrix:
                 for mask, p in states.items()
                 if mask
                 and (self._mode != "unique" or mask.bit_count() == 1)
-                and self._value(mask) == target
+                and _same_result(self._value(mask), target)
             ),
             default=None,
         )
@@ -381,7 +442,7 @@ class Matrix:
             "receipt": self.decide(result).evidence,
         }
 
-    def boundaries(self, facts):
+    def boundaries(self, facts):  # type: (object) -> abc.Iterator[Record]
         """Probe edges on one axis at a time, plus a witness per terminal state."""
         x = self._encode(facts)
         found = {tuple(x.values())}
@@ -395,7 +456,7 @@ class Matrix:
         for row in sorted(found):
             yield self._wire(dict(zip(self._fields, row, strict=True)))
 
-    def verify_cases(self, cases):
+    def verify_cases(self, cases):  # type: (abc.Iterable[tuple[object, object]]) -> list[Record]
         failures = []
         for i, (facts, want) in enumerate(cases):
             try:
@@ -403,14 +464,14 @@ class Matrix:
             except ValueError as e:
                 failures.append({"index": i, "error": str(e)})
                 continue
-            if actual != want:
+            if not _same_result(actual, want):
                 failures.append({"index": i, "expected": want, "actual": actual})
         return failures
 
-    def batch(self, records):
+    def batch(self, records):  # type: (abc.Iterable[object]) -> abc.Iterator[Result]
         return map(self.evaluate, records)
 
-    def prepare(self, records):
+    def prepare(self, records):  # type: (abc.Iterable[object]) -> _Snapshot
         from .batch import Snapshot
 
         return Snapshot(self, records)
@@ -420,12 +481,13 @@ class Matrix:
         require(not report["issues"], str(report["issues"]))
         return self
 
-    def _run(self, x):
+    def _run(self, x):  # type: (Mapping[str, int]) -> tuple[Result, tuple[str, ...]]
         hits = self._hits(x)
         require(hits, "No match")
         mode = self._mode
         require(mode != "unique" or len(hits) == 1, "Multiple matches")
         values = tuple(r[2] for r in hits)
+        value: Result
         match mode:
             case "unique" | "first":
                 value = values[0]
@@ -434,20 +496,20 @@ class Matrix:
             case "count":
                 value = len(values)
             case "sum":
-                value = sum(values)
+                value = _sum_scores(values)
             case "min":
                 value = min(values)
             case "max":
                 value = max(values)
         return value, tuple(r[0] for r in hits)
 
-    def _mask(self, x):
+    def _mask(self, x):  # type: (Mapping[str, int]) -> int
         mask = self._full
         for k, _, edges, masks in self._index:
             mask &= masks[bisect_right(edges, x[k]) - 1]
         return mask
 
-    def _value(self, mask):
+    def _value(self, mask):  # type: (int) -> Result
         if not mask:
             raise ValueError("No match")
         mode = self._mode
@@ -465,14 +527,14 @@ class Matrix:
             values.append(self._rows[bit.bit_length() - 1][2])
             mask -= bit
         if mode == "sum":
-            return sum(values)
+            return _sum_scores(values)
         if mode == "min":
             return min(values)
         if mode == "max":
             return max(values)
         return tuple(values)
 
-    def evaluate(self, facts):
+    def evaluate(self, facts):  # type: (object) -> Result
         if type(facts) is not dict or len(facts) != len(self._index):
             return self._value(self._mask(self._encode(facts)))
         mask = self._full
@@ -485,6 +547,7 @@ class Matrix:
         return self._value(mask)
 
     def comparator(self, candidate):
+        # type: (Matrix) -> abc.Callable[[object], tuple[Result, Result]]
         """Compile a reusable comparison. Both versions see the same validated facts."""
         require(self._fields == candidate._fields, "Incompatible schemas")
         paired = tuple(
@@ -492,7 +555,7 @@ class Matrix:
             for (k, f, e, m), (_, _, e2, m2) in zip(self._index, candidate._index, strict=True)
         )
 
-        def compare(facts):
+        def compare(facts):  # type: (object) -> tuple[Result, Result]
             if type(facts) is not dict or len(facts) != len(paired):
                 x = self._encode(facts)
                 return self._value(self._mask(x)), candidate._value(candidate._mask(x))
@@ -508,10 +571,10 @@ class Matrix:
 
         return compare
 
-    def compare(self, candidate, facts):
+    def compare(self, candidate, facts):  # type: (Matrix, object) -> tuple[Result, Result]
         return self.comparator(candidate)(facts)
 
-    def impact(self, candidate, records):
+    def impact(self, candidate, records):  # type: (Matrix, abc.Iterable[object]) -> list[Record]
         changes = []
         compare = self.comparator(candidate)
         for i, facts in enumerate(records):
@@ -520,7 +583,7 @@ class Matrix:
                 changes.append({"index": i, "before": before, "after": after})
         return changes
 
-    def decide(self, facts):
+    def decide(self, facts):  # type: (object) -> Outcome
         x = self._encode(facts)
         value, hits = self._run(x)
         chosen = hits[:1] if self._mode == "first" else hits
@@ -536,19 +599,24 @@ class Matrix:
         )
         return Outcome(value, hits, chosen, receipt)
 
-    def replay(self, evidence):
-        result = self.decide(evidence["facts"])
+    def replay(self, evidence):  # type: (Record) -> Outcome
         require(
-            result._receipt == dump(evidence), "Receipt differs from pinned policy or result"
+            isinstance(evidence, dict) and "facts" in evidence, "Expected receipt with facts"
         )
+        try:
+            result = self.decide(evidence["facts"])
+            received = dump(evidence)
+        except (TypeError, KeyError) as exc:
+            raise ValueError("Invalid receipt content") from exc
+        require(result._receipt == received, "Receipt differs from pinned policy or result")
         return result
 
-    def partial(self, facts, *, limit=50000):
+    def partial(self, facts, *, limit=50000):  # type: (Mapping[str, object], int) -> _Partial
         from .analysis import partial
 
         return partial(self, facts, limit)
 
-    def diff(self, candidate, *, limit=50000):
+    def diff(self, candidate, *, limit=50000):  # type: (Matrix, int) -> _Difference
         from .analysis import difference
 
         return difference(self, candidate, limit)
@@ -556,39 +624,41 @@ class Matrix:
     def alternatives(
         self, facts, target, *, locked=(), costs=None, directions=None, count=3, limit=50000
     ):
+        # type: (object, object, abc.Iterable[str], Mapping[str, int] | None, Mapping[str, str] | None, int, int) -> list[Record]
         from .analysis import alternatives
 
         return alternatives(
             self, facts, target, locked, costs or {}, directions or {}, count, limit
         )
 
-    def generate_tests(self, seed=None):
+    def generate_tests(self, seed=None):  # type: (object) -> _Suite
         from .testing import Suite
 
         return Suite(self, seed)
 
-    def compiled(self):
+    def compiled(self):  # type: () -> _Compiled
         from .execution import Compiled
 
         return Compiled(self)
 
     @property
-    def capabilities(self):
+    def capabilities(self):  # type: () -> frozenset[str]
         return frozenset(
             {"evaluate", "symbolic", "partial", "diff", "explain", "compile", "session"}
         )
 
-    def analyze(self, limit=50000):
+    def analyze(self, limit=50000):  # type: (int) -> _Analysis
         from .reason import Analysis
 
         return Analysis(self, limit)
 
-    def session(self, facts):
+    def session(self, facts):  # type: (object) -> _Session
         from .reason import Session
 
         return Session(self, facts)
 
     def questionnaire(self, known_facts, question_costs=None):
+        # type: (Mapping[str, object], Mapping[str, int] | None) -> tuple[str, ...]
         from .reason import questions
 
         return questions(self, known_facts, question_costs or {})

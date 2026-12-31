@@ -1,9 +1,14 @@
 """Synthetic training policies."""
 
+from collections.abc import Iterator
 from itertools import product
 
+from .matrix import Record
 
-def example(domain):
+type Examples = Iterator[Record]
+
+
+def example(domain):  # type: (str) -> Record
     buy = domain == "procurement"
     flag, count, amount, when, kind = (
         ("high", "bids", "amount", "due", "supplier")
@@ -41,7 +46,7 @@ def example(domain):
     }
 
 
-def cases(domain):
+def cases(domain):  # type: (str) -> Examples
     doc = example(domain)
     keys = list(doc["fields"])
     for row in product(

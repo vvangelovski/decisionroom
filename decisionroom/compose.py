@@ -1,17 +1,21 @@
 """Ordered decisions with named, validated intermediate facts."""
 
+from collections.abc import Mapping
+
 from .compat import frozen
-from .matrix import Matrix, require
+from .matrix import Field, Matrix, Outcome, require
+
+type Trace = Mapping[str, Outcome]
 
 
 class Pipeline:
-    def __init__(self, **steps):
+    def __init__(self, **steps):  # type: (**Matrix) -> None
         require(bool(steps), "Empty pipeline")
         self.steps = frozen(
             {key: Matrix(table.document).publish() for key, table in steps.items()}
         )
-        external = {}
-        seen = set()
+        external: dict[str, Field] = {}
+        seen: set[str] = set()
         for name, table in self.steps.items():
             for key, field in table._fields.items():
                 if key in self.steps:
@@ -30,7 +34,7 @@ class Pipeline:
             seen.add(name)
         self.inputs = frozenset(external)
 
-    def decide(self, facts):
+    def decide(self, facts):  # type: (Mapping[str,object]) -> Trace
         require(set(facts) == self.inputs, "Unexpected pipeline inputs")
         data = dict(facts)
         trace = {}
@@ -39,7 +43,7 @@ class Pipeline:
             data[name] = trace[name].value
         return frozen(trace)
 
-    def diagram(self):
+    def diagram(self):  # type: () -> tuple[tuple[str,str],...]
         """Dependency edges suitable for local rendering."""
         return tuple(
             (source, target)

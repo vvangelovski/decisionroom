@@ -1,0 +1,26 @@
+11 passed
+audit False Search(status='optimal', candidates=53, winners=(((2, (0,)), (3, ())),))
+("(0,) trace: ('int', 1), selected ('a',), matches ('a', 'wide', 'other') -> ('int', 1), selected ('wide',), matches ('wide', 'other')", "(1,) trace: ('int', 1), selected ('b',), matches ('b', 'wide', 'other') -> ('int', 1), selected ('wide',), matches ('wide', 'other')")
+audit True Search(status='optimal', candidates=53, winners=(((0, (0,)), (1, (0,)), (2, (0,)), (3, ())),))
+()
+maintenance 15 111d1f11420e9b58667d586b1473fe9d99d37f0a47d031b3db1070c655fc99b2
+procurement 15 c057112153b128b055e74ac68104ed6a5cb2619de9649e0a41cff1a43673f23f
+{'term/0/0/!=/0': Finding(status='surviving', witness=(2,)), 'term/0/0/</0': Finding(status='equivalent', witness=None), 'term/0/0/<=/0': Finding(status='equivalent', witness=None), 'term/0/0/>/0': Finding(status='surviving', witness=(2,)), 'term/0/0/>=/0': Finding(status='surviving', witness=(2,)), 'term/0/0/==/1': Finding(status='equivalent', witness=None), 'order/1': Finding(status='equivalent', witness=None), 'term/1/0/!=/1': Finding(status='surviving', witness=(2,)), 'term/1/0/</1': Finding(status='equivalent', witness=None), 'term/1/0/<=/1': Finding(status='equivalent', witness=None), 'term/1/0/>/1': Finding(status='surviving', witness=(2,)), 'term/1/0/>=/1': Finding(status='surviving', witness=(2,)), 'term/1/0/==/0': Finding(status='equivalent', witness=None), 'term/1/0/==/2': Finding(status='surviving', witness=(2,)), 'order/2': Finding(status='equivalent', witness=None), 'term/2/0/!=/1': Finding(status='surviving', witness=(2,)), 'term/2/0/</1': Finding(status='equivalent', witness=None), 'term/2/0/==/1': Finding(status='equivalent', witness=None), 'term/2/0/>/1': Finding(status='surviving', witness=(2,)), 'term/2/0/>=/1': Finding(status='surviving', witness=(2,)), 'term/2/0/<=/0': Finding(status='equivalent', witness=None), 'term/2/0/<=/2': Finding(status='surviving', witness=(2,)), 'order/3': Finding(status='equivalent', witness=None)}
+{'lock/w': Finding(status='killed', witness=(0, 0, 0, 0)), 'cost/w': Finding(status='killed', witness=(0, 0, 0, 0)), 'lock/x': Finding(status='killed', witness=(0, 0, 0, 0)), 'cost/x': Finding(status='killed', witness=(0, 0, 0, 0)), 'lock/y': Finding(status='killed', witness=(0, 0, 0, 0)), 'cost/y': Finding(status='killed', witness=(0, 0, 0, 0)), 'lock/z': Finding(status='killed', witness=(0, 0, 0, 0)), 'cost/z': Finding(status='killed', witness=(0, 0, 0, 0))}
+Route quality via Overdue. Visible outcome evidence: inspection=2025-12-31, repairs=1.
+Target 'safety'.
+Cost 1, 1 edits: [withheld].
+Cost 1, 1 edits: repairs=2.
+
+Route director via Exposure. Visible outcome evidence: bids=1, supplier=new.
+Target 'director'.
+Cost 0, 0 edits: already satisfied.
+Cost 1, 1 edits: high=True.
+
+Route 0 via else. Visible outcome evidence: x=0, y=0.
+Target 1.
+Blocked by constraints: x=locked, y=locked.
+
+Route 0 via else. Visible outcome evidence: x=0, y=0.
+Target True.
+No such typed outcome in this domain.
