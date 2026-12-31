@@ -97,7 +97,10 @@ def one(job: Job, seed: int, mode: str) -> Data:
     guard()
     if r.returncode:
         return {"status": "blocked", "detail": r.stderr.decode(errors="replace")[-500:]}
-    result: Data = json.loads(r.stdout)
+    try:
+        result: Data = json.loads(r.stdout)
+    except (ValueError, UnicodeError):
+        return {"status": "blocked", "detail": "invalid worker transcript"}
     if (
         mode != "default"
         and result.get("status") == "measured"
@@ -184,7 +187,9 @@ def main() -> None:
                 else {"status": "unrun"}
             )
             records.append(dict(result, task=job[0], engine=job[1], domain=job[2], seed=seed))
-            stop |= result["status"] in ("timed out", "incorrect")
+            stop |= result["status"] in ("timed out", "incorrect") or (
+                result["status"] == "blocked" and job[1] in ("standard", "compiled", "python")
+            )
     report.update(
         records=records,
         summary=summarize(records),

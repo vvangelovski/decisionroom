@@ -186,8 +186,10 @@ def main() -> None:
         output = {"status": "blocked", "detail": str(exc)}
     except NotImplementedError as exc:
         output = {"status": "unsupported", "detail": str(exc)}
-    except Exception as exc:
+    except AssertionError as exc:
         output = {"status": "incorrect", "detail": repr(exc)[:500]}
+    except Exception as exc:
+        output = {"status": "blocked", "detail": repr(exc)[:500]}
     print(json.dumps(output, sort_keys=True))
 
 

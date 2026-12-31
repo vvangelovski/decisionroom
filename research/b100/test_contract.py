@@ -94,3 +94,33 @@ class Contract(TestCase):
                     other.evaluate({"x": i}),
                     v if mode == "unique" else (v, 4) if mode == "collect" else v + 4,
                 )
+
+    def test_graph_cells(self) -> None:
+        from .cases import Row, keys
+
+        for p in problems[:2]:
+            graph = zen_graph(p.name)
+            content = graph["nodes"][1]["content"]
+            self.assertEqual(content["hitPolicy"], "first")
+
+            def decode(x: Row, table: Record = content) -> object:
+                import json
+
+                def accepts(k: str, cell: str) -> bool:
+                    if not cell:
+                        return True
+                    if cell.startswith("< "):
+                        return x[k] < int(cell[2:])
+                    if cell.startswith(">= "):
+                        return x[k] >= int(cell[3:])
+                    return x[k] == int(cell)
+
+                for r in table["rules"]:
+                    if all(accepts(k, r[k]) for k in keys):
+                        return json.loads(r["route"])
+                raise AssertionError("gap")
+
+            parity(decode, p.name)
+            content["rules"].reverse()
+            with self.assertRaises(AssertionError):
+                parity(decode, p.name)

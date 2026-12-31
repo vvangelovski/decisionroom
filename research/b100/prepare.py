@@ -70,7 +70,7 @@ def main() -> None:
     transcript = StringIO()
     with redirect_stdout(transcript):
         suite.run(result)
-    if result.errors or result.failures or result.skipped or result.testsRun != 25:
+    if result.errors or result.failures or result.skipped or result.testsRun != 26:
         raise SystemExit(str((result.errors, result.failures, result.skipped)))
     mutations = []
     for tests in (((0,),), strengthen(trap, ((0,),))):
