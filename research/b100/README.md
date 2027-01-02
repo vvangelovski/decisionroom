@@ -46,3 +46,7 @@ Thread workloads replay indexed results against serial expectations. Compare sha
 ### Developer walkthrough
 
 Read cases.document, inspect the normalized Maintenance threshold, and run prepare. In authoring, changing >= to > sends the exact 750.00 fixture from quality to manager. Invalid operator input must yield a validation diagnostic. Compare these observable steps using the same rubric for each future adapter. Record setup commands, pinned direct packages, normalized rule lines, implementation lines, diff, diagnostic, authored fixtures and replay outcome separately. Rule lines use two-space sorted JSON. Adapter and test lines count nonblank non-comment physical lines including shared helpers. They describe this harness, not a per-engine productivity ranking. Leave unsupported comparisons empty. No human effort estimates.
+
+## Execution note
+
+The original two async seed-11 jobs reached the outer timeout. A two-item integer executor probe also stalled in selector wait. The revised worker waits for the same two ordered jobs with up to 20 waits of 50 ms each. This bounds selector sleeps. Service samples still measure only evaluation inside each chunk. Keep original failures and revised runs separate. Never interpret these samples as end-to-end scheduler latency.
