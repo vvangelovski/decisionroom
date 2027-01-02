@@ -65,27 +65,24 @@ def run(root: Path, total: int, limit: int, replay: bool, retry: bool) -> None:
     failed = root / "failure.json"
     if failed.exists() and not retry:
         raise ValueError("inspect failure before --retry")
+    paths = [root / f"{i + 1:04}.json" for i in range(total)]
+    prefix = 0
+    for i, path in enumerate(paths):
+        if path.exists():
+            if prefix != i:
+                raise ValueError("noncontiguous checkpoints")
+            read(path, i)
+            prefix += 1
+    if replay and (prefix != total or limit < total):
+        raise ValueError("incomplete replay")
+    start = 0 if replay else prefix
     done = 0
-    missing = False
-    for i in range(total):
-        path = root / f"{i + 1:04}.json"
-        data = read(path, i) if path.exists() else None
-        if data is None:
-            missing = True
-            if replay:
-                raise ValueError(f"missing {path}")
-        elif missing:
-            raise ValueError("noncontiguous checkpoints")
-        elif not replay:
-            continue
-        if done >= limit:
-            if replay:
-                raise ValueError("partial replay")
-            continue
+    for i in range(start, min(total, start + limit)):
+        path = paths[i]
         try:
             actual = pack(i, batch(i))
             if replay:
-                check(actual.decode(), data.decode() if data else None, i)
+                check(actual.decode(), read(path, i).decode(), i)
             else:
                 save(path, actual)
                 read(path, i)
