@@ -1,4 +1,5 @@
 """Finite predictions without Decisionroom imports or rule parsing."""
+
 from itertools import product
 
 type Point = tuple[int, bool]
@@ -10,7 +11,14 @@ SPECS: tuple[Spec, ...] = (
     ("priority", "rank", (1, 2, 3), 1, "override", ("top", "middle", "low")),
     ("missing", "score", (3, 4, 5, 6), 3, "known", ("yes", "ask", "no")),
     ("decimal", "cost", ("749.99", "750.00", "750.01"), 1, "rush", ("audit", "rush", "pass")),
-    ("date", "due", ("2028-02-28", "2028-02-29", "2028-03-01"), 1, "late", ("new", "late", "old")),
+    (
+        "date",
+        "due",
+        ("2028-02-28", "2028-02-29", "2028-03-01"),
+        1,
+        "late",
+        ("new", "late", "old"),
+    ),
     ("locked", "level", (2, 3, 4), 2, "fixed", ("open", "hold", "shut")),
     ("weighted", "units", (0, 1, 2, 3), 2, "fast", ("ship", "expedite", "queue")),
     ("tied", "points", (5, 6, 7), 1, "bonus", ("win", "win", "lose")),
@@ -31,9 +39,12 @@ def predict(s: Spec, p: Point, swap: bool = False) -> str:
 
 
 def hits(s: Spec, p: Point) -> list[str]:
-    return (["cut"] if p[0] >= s[3] else []) + (["flag"] if p[1] else []) + (
-        ["copy"] if p[0] >= s[3] else []
-    ) + ["base"]
+    return (
+        (["cut"] if p[0] >= s[3] else [])
+        + (["flag"] if p[1] else [])
+        + (["copy"] if p[0] >= s[3] else [])
+        + ["base"]
+    )
 
 
 def nearest(s: Spec, start: Point, weight: int) -> list[tuple[int, Point]]:
