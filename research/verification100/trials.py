@@ -158,11 +158,12 @@ def trial(number: int, seed: int) -> Record:
     elif task == 5:
         weight = 3 if name == "weighted" else 1
         locked = [z] if name == "locked" else []
-        result = m.alternatives(low, a, locked=locked, costs={z: weight}, count=1)
+        minima = nearest(s, (0, False), weight)
+        result = m.alternatives(low, a, locked=locked, costs={z: weight}, count=len(minima))
         compare(
             "best",
-            [(r["cost"], r["facts"]) for r in result],
-            [(cost, facts(p)) for cost, p in nearest(s, (0, False), weight)],
+            sorted([(r["cost"], r["facts"]) for r in result], key=encode),
+            sorted([(cost, facts(p)) for cost, p in minima], key=encode),
         )
         compare("invalid", rejected(lambda: m.alternatives(low, a, costs={z: 0})), True)
         if name == "weighted":

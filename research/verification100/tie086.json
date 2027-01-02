@@ -1,0 +1,1 @@
+[9,"AssertionError({'input': [86, 17, 'best'], 'actual': [(1, {'bonus': False, 'points': 6})], 'expected': [(1, {'points': 5, 'bonus': True})]})"]

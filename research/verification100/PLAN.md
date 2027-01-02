@@ -14,3 +14,7 @@ Public baseline f134de2 labelled 27bbe10. Synthetic first-hit micro policies in 
 10. Version increment preserves decisions but invalidates replay (original replays).
 
 Two fixed smoke seeds, fresh process replay. Check adversarial output rejection. Save least differing point and subset certificates. Minimum concerns value only. No external peers or production claims. Stop on mismatch, budget, contention or invalid evidence.
+
+## Recorded correction after checkpoint 080
+
+DECISION086 seed 17 (tie086.json) disproved the oracle's incidental positional tie break. Both single changes cost one. Matrix canonicalizes document keys alphabetically, so bonus precedes points. Compare all minimizers unordered, retaining multiplicity and exact costs. Reduced reproducer in test_smoke.py uses two booleans. This corrects the verifier only. Recheck earlier blocks by fresh replay.

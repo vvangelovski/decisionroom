@@ -49,8 +49,9 @@ def hits(s: Spec, p: Point) -> list[str]:
 
 def nearest(s: Spec, start: Point, weight: int) -> list[tuple[int, Point]]:
     i, flag = start
-    return sorted(
+    ranked = sorted(
         (abs(j - i) + weight * int(flag != f), (j, f))
         for j, f in points(s)
         if predict(s, (j, f)) == s[5][0] and (s[0] != "locked" or flag == f)
-    )[:1]
+    )
+    return [pair for pair in ranked if pair[0] == ranked[0][0]]
