@@ -60,3 +60,18 @@ class Plan(TestCase):
         records = json.loads(output.getvalue())["report"]["records"]
         self.assertEqual(len(records), 27)
         self.assertEqual({r["status"] for r in records}, {"unrun"})
+
+    def test_bounded_dispatch(self) -> None:
+        from unittest.mock import AsyncMock
+
+        with (
+            patch(
+                "research.b100.worker.asyncio.wait",
+                new_callable=AsyncMock,
+                return_value=(set(), {1}),
+            ) as wait,
+            patch("asyncio.BaseEventLoop.run_in_executor"),
+            self.assertRaises(TimeoutError),
+        ):
+            threads("compiled", "maintenance", 2, True, True)
+        self.assertEqual(wait.await_count, 20)

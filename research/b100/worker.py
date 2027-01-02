@@ -32,11 +32,13 @@ def threads(name: str, d: str, workers: int, shared: bool, asynchronous: bool) -
 
     async def dispatch(pool: ThreadPoolExecutor) -> list[list[tuple[int, object, int]]]:
         loop = asyncio.get_running_loop()
-        return list(
-            await asyncio.gather(
-                *(loop.run_in_executor(pool, chunk, i) for i in range(workers))
-            )
-        )
+        jobs = [loop.run_in_executor(pool, chunk, i) for i in range(workers)]
+        # Bound selector sleeps even if cross-thread wakeups are delayed.
+        for _ in range(20):
+            _, pending = await asyncio.wait(jobs, timeout=0.05)
+            if not pending:
+                return [job.result() for job in jobs]
+        raise TimeoutError("async dispatch did not complete")
 
     if workers == 1:
         groups = [chunk(0)]
@@ -182,6 +184,8 @@ def main() -> None:
             "data": data,
             "gil": gil(),
         }
+    except TimeoutError as exc:
+        output = {"status": "timed out", "detail": str(exc)}
     except (ModuleNotFoundError, ImportError, MemoryError) as exc:
         output = {"status": "blocked", "detail": str(exc)}
     except NotImplementedError as exc:
